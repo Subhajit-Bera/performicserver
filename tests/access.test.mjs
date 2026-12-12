@@ -327,4 +327,19 @@ describe('authorization and admin invariants', () => {
         assert.equal(signup.body.user.referred_by, agent.id);
         assert.equal(signup.body.user.referral_status, 'Converted');
     });
+
+    test('admin agent listing filters by search query', async () => {
+        const match = await request(app)
+            .get('/api/admin/agents?search=Smith')
+            .set('Authorization', `Bearer ${adminToken}`);
+        assert.equal(match.status, 200);
+        assert.ok(match.body.data.some((a) => a.email === 'agent@performic.test'));
+
+        const miss = await request(app)
+            .get('/api/admin/agents?search=nonexistent-agent-xyz')
+            .set('Authorization', `Bearer ${adminToken}`);
+        assert.equal(miss.status, 200);
+        assert.equal(miss.body.data.length, 0);
+        assert.equal(miss.body.meta.total, 0);
+    });
 });

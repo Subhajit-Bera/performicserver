@@ -46,7 +46,9 @@ export const getAllAppointments = asyncHandler(async (req, res) => {
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     if (search) {
         params.push(`%${search}%`);
-        filters.push(`(u.full_name ILIKE $${params.length} OR u.email ILIKE $${params.length})`);
+        filters.push(
+            `(u.full_name ILIKE $${params.length} OR u.email ILIKE $${params.length} OR u.phone_number ILIKE $${params.length} OR u.choice_of_stream ILIKE $${params.length})`
+        );
     }
 
     const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';

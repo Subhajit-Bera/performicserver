@@ -94,6 +94,20 @@ export const updateUserRole = asyncHandler(async (req, res) => {
 export const getAllAgents = asyncHandler(async (req, res) => {
     const { page, limit, offset } = parsePagination(req.query);
 
+    const filters = ["a.role = 'agent'"];
+    const params = [];
+
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    if (search) {
+        params.push(`%${search}%`);
+        filters.push(
+            `(a.full_name ILIKE $${params.length} OR a.email ILIKE $${params.length} OR a.phone_number ILIKE $${params.length})`
+        );
+    }
+
+    const where = `WHERE ${filters.join(' AND ')}`;
+    params.push(limit, offset);
+
     const rows = await pool.query(
         `SELECT a.id, a.full_name, a.email, a.phone_number,
                 (
@@ -101,13 +115,16 @@ export const getAllAgents = asyncHandler(async (req, res) => {
                     (SELECT count(*)::int FROM agent_referrals er WHERE er.agent_id = a.id AND er.linked_user_id IS NULL)
                 )::int AS referral_count
          FROM users a
-         WHERE a.role = 'agent'
+         ${where}
          ORDER BY a.full_name, a.id
-         LIMIT $1 OFFSET $2`,
-        [limit, offset]
+         LIMIT $${params.length - 1} OFFSET $${params.length}`,
+        params
     );
 
-    const total = await pool.query(`SELECT count(*)::int AS total FROM users WHERE role = 'agent'`);
+    const total = await pool.query(
+        `SELECT count(*)::int AS total FROM users a ${where}`,
+        params.slice(0, -2)
+    );
 
     return res.json(paginated(rows.rows, { page, limit }, total.rows[0].total));
 });

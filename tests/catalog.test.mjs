@@ -360,4 +360,22 @@ describe('public catalog and admin CRUD', () => {
             .set('Authorization', `Bearer ${adminToken}`);
         assert.deepEqual(reloaded.body.stream_ids, []);
     });
+
+    test('streams and admin exams/courses support search queries', async () => {
+        const streamMatch = await request(app).get('/api/streams?search=marine');
+        assert.equal(streamMatch.status, 200);
+        assert.deepEqual(streamMatch.body.map((s) => s.name), ['Marine Biology']);
+
+        const examByLevel = await request(app)
+            .get('/api/admin/exams?search=National')
+            .set('Authorization', `Bearer ${adminToken}`);
+        assert.equal(examByLevel.status, 200);
+        assert.ok(examByLevel.body.data.some((e) => e.name === 'Joint Entrance Test'));
+
+        const courseBySlug = await request(app)
+            .get('/api/admin/courses?search=aquaculture')
+            .set('Authorization', `Bearer ${adminToken}`);
+        assert.equal(courseBySlug.status, 200);
+        assert.ok(courseBySlug.body.data.some((c) => c.name === 'Aquaculture'));
+    });
 });

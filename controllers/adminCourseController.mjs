@@ -17,7 +17,7 @@ export const getAllCoursesAdmin = asyncHandler(async (req, res) => {
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     if (search) {
         params.push(`%${search}%`);
-        filters.push(`c.name ILIKE $${params.length}`);
+        filters.push(`(c.name ILIKE $${params.length} OR c.slug ILIKE $${params.length})`);
     }
     const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
 

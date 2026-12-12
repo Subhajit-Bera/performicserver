@@ -41,7 +41,7 @@ export const getAllApplications = asyncHandler(async (req, res) => {
     if (search) {
         params.push(`%${search}%`);
         filters.push(
-            `(u.full_name ILIKE $${params.length} OR u.email ILIKE $${params.length} OR uni.name ILIKE $${params.length})`
+            `(u.full_name ILIKE $${params.length} OR u.email ILIKE $${params.length} OR uni.name ILIKE $${params.length} OR app.course_name ILIKE $${params.length})`
         );
     }
 

@@ -3,16 +3,28 @@ import { ApiError } from '../utils/ApiError.mjs';
 import { asyncHandler } from '../utils/asyncHandler.mjs';
 import { slugify } from '../utils/slugify.mjs';
 
-export const getAllStreams = asyncHandler(async (_req, res) => {
+export const getAllStreams = asyncHandler(async (req, res) => {
+    const search = typeof req.query?.search === 'string' ? req.query.search.trim() : '';
+    const params = [];
+    let where = '';
+    if (search) {
+        params.push(`%${search}%`);
+        where = 'WHERE (s.name ILIKE $1 OR s.slug ILIKE $1)';
+    }
+
     const result = await pool.query(`
         SELECT s.id, s.name, s.slug,
                COALESCE(json_agg(sc.course_id ORDER BY sc.course_id) FILTER (WHERE sc.course_id IS NOT NULL), '[]') AS course_ids
         FROM streams s
         LEFT JOIN stream_courses sc ON sc.stream_id = s.id
+        ${where}
         GROUP BY s.id
         ORDER BY s.name ASC, s.id ASC
-    `);
-    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    `, params);
+
+    if (!search) {
+        res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    }
     return res.json(result.rows);
 });
 
