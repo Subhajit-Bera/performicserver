@@ -10,13 +10,17 @@ const EXAM_FIELDS = [
 ];
 
 const jsonb = (value) => (value === undefined || value === null ? null : JSON.stringify(value));
+const textOrNull = (value) => {
+    if (value === undefined || value === null) return null;
+    return typeof value === 'string' ? value : JSON.stringify(value);
+};
 
 const buildParams = (data, slug) => [
     data.name, slug,
-    data.exam_date ?? null, data.exam_level ?? null, data.info ?? null,
+    data.exam_date ?? null, data.exam_level ?? null, jsonb(data.info),
     jsonb(data.application_form), jsonb(data.important_dates), jsonb(data.syllabus),
-    jsonb(data.exam_pattern), jsonb(data.admit_card_details), jsonb(data.result_details),
-    jsonb(data.cutoff_details),
+    jsonb(data.exam_pattern), textOrNull(data.admit_card_details), textOrNull(data.result_details),
+    textOrNull(data.cutoff_details),
 ];
 
 export const getAllExamsAdmin = asyncHandler(async (req, res) => {

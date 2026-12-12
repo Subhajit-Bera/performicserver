@@ -60,7 +60,7 @@ export const examPayloadSchema = z.object({
     name: z.string().trim().min(2).max(200),
     exam_date: optionalText(60),
     exam_level: optionalText(100),
-    info: optionalText(5000),
+    info: z.union([z.record(z.string(), z.any()), z.array(z.any()), z.string(), z.null()]).optional(),
     application_form: z.union([z.record(z.string(), z.any()), z.array(z.any()), z.string(), z.null()]).optional(),
     important_dates: z.union([z.record(z.string(), z.any()), z.array(z.any()), z.string(), z.null()]).optional(),
     syllabus: z.union([z.record(z.string(), z.any()), z.array(z.any()), z.string(), z.null()]).optional(),
