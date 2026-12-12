@@ -1,10 +1,10 @@
 import pool from '../config/db.mjs';
 import { ApiError } from '../utils/ApiError.mjs';
 import { asyncHandler } from '../utils/asyncHandler.mjs';
-import { parsePagination } from '../utils/http.mjs';
+import { paginated, parsePagination } from '../utils/http.mjs';
 
 const UNIVERSITY_COLUMNS = `
-    u.id, u.name, u.slug, u.location, u.city_slug, u.rating, u.description, u.image_url,
+    u.id, u.name, u.slug, u.location, u.city_slug, u.rating, u.description, u.image_url, u.gallery_images,
     u.details, u.courses_and_fees, u.placements, u.facilities,
     u.admission_open, u.admission_year, u.is_top_university, u.created_at
 `;
@@ -51,6 +51,7 @@ export const getAllUniversities = asyncHandler(async (req, res) => {
     if (query.admission_open === 'true') filters.push('u.admission_open = TRUE');
 
     const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
+    const filterParams = [...params];
 
     params.push(limit, offset);
     const result = await pool.query(
@@ -66,6 +67,13 @@ export const getAllUniversities = asyncHandler(async (req, res) => {
     );
 
     res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    if (query.paginated === 'true') {
+        const countResult = await pool.query(
+            `SELECT count(*)::int AS total FROM universities u ${where}`,
+            filterParams
+        );
+        return res.json(paginated(result.rows, { page, limit }, countResult.rows[0].total));
+    }
     return res.json(result.rows);
 });
 

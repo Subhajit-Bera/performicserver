@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS universities (
     slug CHARACTER VARYING(255) NOT NULL UNIQUE,
     location CHARACTER VARYING(255),
     image_url TEXT,
+    gallery_images JSONB DEFAULT '[]'::jsonb,
     rating NUMERIC(2, 1) DEFAULT 0.0,
     description TEXT,
     details JSONB,

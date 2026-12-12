@@ -2,6 +2,16 @@ import { z } from 'zod';
 
 const optionalText = (max) => z.union([z.string().trim().max(max), z.null()]).optional().nullable();
 
+const isImageRef = (v) => v === '' || /^https?:\/\//i.test(v) || /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(v);
+
+const galleryItemSchema = z.union([
+    z.string().trim().refine((v) => /^https?:\/\//i.test(v), { message: 'gallery image must be an http(s) URL' }),
+    z.object({
+        url: z.string().trim().refine((v) => /^https?:\/\//i.test(v), { message: 'gallery image url must be an http(s) URL' }),
+        caption: z.string().trim().max(120).optional().nullable(),
+    }),
+]);
+
 export const universityPayloadSchema = z.object({
     name: z.string().trim().min(2).max(200),
     location: z.string().trim().min(1).max(200),
@@ -10,9 +20,10 @@ export const universityPayloadSchema = z.object({
     image_url: z
         .string()
         .trim()
-        .refine((v) => v === '' || /^https?:\/\//i.test(v), { message: 'image_url must be an http(s) URL' })
+        .refine(isImageRef, { message: 'image_url must be an http(s) URL or data image' })
         .optional()
         .nullable(),
+    gallery_images: z.array(galleryItemSchema).max(24).optional().nullable(),
     details: z.record(z.string(), z.any()).optional().nullable(),
     courses_and_fees: z.array(z.record(z.string(), z.any())).optional().nullable(),
     placements: z.record(z.string(), z.any()).optional().nullable(),
@@ -110,6 +121,7 @@ export const universityListQuerySchema = z.object({
     stream: z.string().trim().max(120).optional(),
     search: z.string().trim().max(120).optional(),
     admission_open: z.enum(['true', 'false']).optional(),
+    paginated: z.enum(['true', 'false']).optional(),
     page: z.coerce.number().int().min(1).optional(),
     limit: z.coerce.number().int().min(1).max(100).optional(),
 });

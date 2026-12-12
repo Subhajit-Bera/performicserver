@@ -81,6 +81,13 @@ describe('public catalog and admin CRUD', () => {
 
         const none = await request(app).get('/api/universities?city=nowhere');
         assert.deepEqual(none.body, []);
+
+        const paged = await request(app).get('/api/universities?paginated=true&page=1&limit=1');
+        assert.equal(paged.status, 200);
+        assert.equal(paged.body.data.length, 1);
+        assert.equal(paged.body.meta.total, 2);
+        assert.equal(paged.body.meta.totalPages, 2);
+        assert.equal(paged.body.meta.hasNext, true);
     });
 
     test('invalid university filter values are rejected', async () => {
@@ -165,6 +172,10 @@ describe('public catalog and admin CRUD', () => {
                 stream_ids: [stream.id],
                 is_top_university: true,
                 top_stream_ids: [stream.id],
+                gallery_images: [
+                    { url: 'https://example.com/campus-1.jpg', caption: 'Main Building' },
+                    { url: 'https://example.com/campus-2.jpg', caption: 'Library' },
+                ],
                 offerings: [{ course_id: course.id, fee_amount: 90000, duration: '4 years' }],
             });
         assert.equal(created.status, 201);
@@ -177,6 +188,7 @@ describe('public catalog and admin CRUD', () => {
         assert.deepEqual(read.body.stream_ids, [stream.id]);
         assert.deepEqual(read.body.top_stream_ids, [stream.id]);
         assert.equal(read.body.offerings.length, 1);
+        assert.equal(read.body.gallery_images.length, 2);
 
         const updated = await request(app)
             .put(`/api/admin/universities/${id}`)

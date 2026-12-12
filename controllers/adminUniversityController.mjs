@@ -141,13 +141,13 @@ export const createUniversity = asyncHandler(async (req, res) => {
     const university = await withTransaction(async (client) => {
         const result = await client.query(
             `INSERT INTO universities
-                (name, slug, location, rating, description, image_url, details, courses_and_fees,
+                (name, slug, location, rating, description, image_url, gallery_images, details, courses_and_fees,
                  placements, facilities, admission_open, admission_year, is_top_university)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
              RETURNING *`,
             [
                 data.name, slug, data.location, data.rating ?? null, data.description ?? null,
-                data.image_url ?? null, jsonb(data.details, {}), jsonb(data.courses_and_fees, []),
+                data.image_url ?? null, jsonb(data.gallery_images, []), jsonb(data.details, {}), jsonb(data.courses_and_fees, []),
                 jsonb(data.placements, {}), data.facilities ?? [], Boolean(data.admission_open),
                 data.admission_year ?? null, Boolean(data.is_top_university),
             ]
@@ -178,13 +178,13 @@ export const updateUniversity = asyncHandler(async (req, res) => {
         const result = await client.query(
             `UPDATE universities SET
                 name=$1, slug=$2, location=$3, rating=$4, description=$5, image_url=$6,
-                details=$7, courses_and_fees=$8, placements=$9, facilities=$10,
-                admission_open=$11, admission_year=$12, is_top_university=$13, updated_at=now()
-             WHERE id=$14
+                gallery_images=$7, details=$8, courses_and_fees=$9, placements=$10, facilities=$11,
+                admission_open=$12, admission_year=$13, is_top_university=$14, updated_at=now()
+             WHERE id=$15
              RETURNING *`,
             [
                 data.name, slug, data.location, data.rating ?? null, data.description ?? null,
-                data.image_url ?? null, jsonb(data.details, {}), jsonb(data.courses_and_fees, []),
+                data.image_url ?? null, jsonb(data.gallery_images, []), jsonb(data.details, {}), jsonb(data.courses_and_fees, []),
                 jsonb(data.placements, {}), data.facilities ?? [], Boolean(data.admission_open),
                 data.admission_year ?? null, Boolean(data.is_top_university), id,
             ]

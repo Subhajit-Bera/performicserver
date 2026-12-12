@@ -81,6 +81,12 @@ export const runSeed = async () => {
                 description: 'Recognized worldwide as a premier center of technical education and research. Set on the banks of Powai Lake.',
                 is_top: true,
                 streams: ['engineering', 'science'],
+                gallery_images: [
+                    { url: 'https://images.unsplash.com/photo-1562774053-701939374585?w=900&auto=format&fit=crop&q=80', caption: 'Main Academic Building' },
+                    { url: 'https://images.unsplash.com/photo-1524995997946-a1c2e315a42f?w=900&auto=format&fit=crop&q=80', caption: 'Central Research Library' },
+                    { url: 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=900&auto=format&fit=crop&q=80', caption: 'Engineering & Robotics Lab' },
+                    { url: 'https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=900&auto=format&fit=crop&q=80', caption: 'Student Collaboration Hub' }
+                ],
                 details: {
                     established_year: '1958',
                     university_type: 'Public / Autonomous',
@@ -111,6 +117,12 @@ export const runSeed = async () => {
                 description: 'All-India Institute for higher education deemed to be a university by UGC. Known for zero-attendance policy and Practice School.',
                 is_top: true,
                 streams: ['engineering', 'science'],
+                gallery_images: [
+                    { url: 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=900&auto=format&fit=crop&q=80', caption: 'Convocation Courtyard' },
+                    { url: 'https://images.unsplash.com/photo-1519452575417-564c1401ecc0?w=900&auto=format&fit=crop&q=80', caption: 'Campus Clock Tower Walkway' },
+                    { url: 'https://images.unsplash.com/photo-1498243691581-b145c3f54a5a?w=900&auto=format&fit=crop&q=80', caption: 'Innovation & Study Hall' },
+                    { url: 'https://images.unsplash.com/photo-1571260899304-425eee4c7efc?w=900&auto=format&fit=crop&q=80', caption: 'Academic Lecture Complex' }
+                ],
                 details: {
                     established_year: '1964',
                     university_type: 'Private Deemed University',
@@ -137,10 +149,16 @@ export const runSeed = async () => {
                 slug: 'iim-ahmedabad',
                 location: 'Vastrapur, Ahmedabad, Gujarat',
                 rating: 4.9,
-                image_url: 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?w=900&auto=format&fit=crop&q=80',
+                image_url: 'https://images.unsplash.com/photo-1592280771190-3e2e4d571952?w=900&auto=format&fit=crop&q=80',
                 description: 'The foremost management institute in India, consistently ranked amongst the top business schools globally.',
                 is_top: true,
                 streams: ['management'],
+                gallery_images: [
+                    { url: 'https://images.unsplash.com/photo-1592280771190-3e2e4d571952?w=900&auto=format&fit=crop&q=80', caption: 'Red Brick Heritage Plaza' },
+                    { url: 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=900&auto=format&fit=crop&q=80', caption: 'Executive Management Wing' },
+                    { url: 'https://images.unsplash.com/photo-1524995997946-a1c2e315a42f?w=900&auto=format&fit=crop&q=80', caption: 'Vikram Sarabhai Library' },
+                    { url: 'https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=900&auto=format&fit=crop&q=80', caption: 'Syndicate Case Discussion Room' }
+                ],
                 details: {
                     established_year: '1961',
                     university_type: 'Autonomous Business School',
@@ -169,6 +187,12 @@ export const runSeed = async () => {
                 description: 'Apex healthcare institute of India, established by an Act of Parliament with state-of-the-art super-specialty research wings.',
                 is_top: true,
                 streams: ['medical'],
+                gallery_images: [
+                    { url: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=900&auto=format&fit=crop&q=80', caption: 'Clinical Teaching Wing' },
+                    { url: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=900&auto=format&fit=crop&q=80', caption: 'Medical Research Facility' },
+                    { url: 'https://images.unsplash.com/photo-1524995997946-a1c2e315a42f?w=900&auto=format&fit=crop&q=80', caption: 'National Medical Library' },
+                    { url: 'https://images.unsplash.com/photo-1580582932707-520aed937b7b?w=900&auto=format&fit=crop&q=80', caption: 'Academic Seminar Hall' }
+                ],
                 details: {
                     established_year: '1956',
                     university_type: 'Autonomous Medical Institute',
@@ -197,6 +221,12 @@ export const runSeed = async () => {
                 description: 'Institute of National Importance internationally renowned for education and research in industrial, textile, and communication design.',
                 is_top: true,
                 streams: ['design-architecture'],
+                gallery_images: [
+                    { url: 'https://images.unsplash.com/photo-1509062522246-3755977927d7?w=900&auto=format&fit=crop&q=80', caption: 'Industrial Design Studio' },
+                    { url: 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=900&auto=format&fit=crop&q=80', caption: 'Exhibition & Critique Hall' },
+                    { url: 'https://images.unsplash.com/photo-1498243691581-b145c3f54a5a?w=900&auto=format&fit=crop&q=80', caption: 'Design Knowledge Center' },
+                    { url: 'https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=900&auto=format&fit=crop&q=80', caption: 'Collaborative Workshop' }
+                ],
                 details: {
                     established_year: '1961',
                     university_type: 'Institute of National Importance',
@@ -221,15 +251,16 @@ export const runSeed = async () => {
         for (const u of universities) {
             const uniRes = await client.query(
                 `INSERT INTO universities (
-                    name, slug, location, rating, image_url, description,
+                    name, slug, location, rating, image_url, gallery_images, description,
                     admission_open, admission_year, is_top_university,
                     details, placements, facilities, courses_and_fees
-                 ) VALUES ($1, $2, $3, $4, $5, $6, TRUE, 2026, $7, $8, $9, $10, $11)
+                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, 2026, $8, $9, $10, $11, $12)
                  ON CONFLICT (slug) DO UPDATE SET
                     name = EXCLUDED.name,
                     location = EXCLUDED.location,
                     rating = EXCLUDED.rating,
                     image_url = EXCLUDED.image_url,
+                    gallery_images = CASE WHEN jsonb_array_length(COALESCE(universities.gallery_images, '[]'::jsonb)) = 0 THEN EXCLUDED.gallery_images ELSE universities.gallery_images END,
                     description = EXCLUDED.description,
                     admission_open = TRUE,
                     is_top_university = EXCLUDED.is_top_university,
@@ -244,6 +275,7 @@ export const runSeed = async () => {
                     u.location,
                     u.rating,
                     u.image_url,
+                    JSON.stringify(u.gallery_images || []),
                     u.description,
                     u.is_top,
                     JSON.stringify(u.details),
