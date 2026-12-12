@@ -77,6 +77,20 @@ describe('business rules', () => {
         );
         assert.equal(history.rows.length, 1);
         assert.equal(history.rows[0].to_status, 'Applied');
+
+        const duplicate = await request(app)
+            .post('/api/users/apply')
+            .set('Authorization', `Bearer ${completeToken}`)
+            .send({ universityId: openUniversity.id });
+        assert.equal(duplicate.status, 409);
+
+        const multiUniv = await seedUniversity({ name: 'Multi Course University' });
+        const multiApply = await request(app)
+            .post('/api/users/apply')
+            .set('Authorization', `Bearer ${completeToken}`)
+            .send({ universityId: multiUniv.id, courseNames: ['B.Tech CSE', 'B.Tech ECE'] });
+        assert.equal(multiApply.status, 201);
+        assert.equal(multiApply.body.course_name, 'B.Tech CSE, B.Tech ECE');
     });
 
     test('application payloads are validated', async () => {

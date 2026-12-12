@@ -1,5 +1,6 @@
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import { withTransaction } from './db.mjs';
+import { linkExternalReferralOnSignup } from '../utils/referralLinker.mjs';
 
 const USER_COLUMNS = `id, google_id, full_name, email, role, phone_number, whatsapp_number,
     state_hometown, choice_of_stream, choice_of_stream_other, entry_level, entry_level_other,
@@ -50,7 +51,14 @@ const initializePassport = (passport) => {
                             [googleId, normalizedEmail, displayName]
                         );
 
-                        if (inserted.rows[0]) return inserted.rows[0];
+                        if (inserted.rows[0]) {
+                            return linkExternalReferralOnSignup(
+                                client,
+                                normalizedEmail,
+                                inserted.rows[0],
+                                USER_COLUMNS
+                            );
+                        }
 
                         throw Object.assign(
                             new Error('This email is already linked to a different Google account'),

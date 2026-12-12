@@ -233,12 +233,98 @@ describe('authorization and admin invariants', () => {
         assert.equal(res.status, 404);
     });
 
-    test('dashboard stats are returned as numbers', async () => {
+    test('dashboard stats are returned as numbers along with period metrics and charts', async () => {
         const res = await request(app)
             .get('/api/admin/dashboard-stats')
             .set('Authorization', `Bearer ${adminToken}`);
         assert.equal(res.status, 200);
         assert.equal(typeof res.body.totalUsers, 'number');
         assert.ok(res.body.totalUsers >= 5);
+        assert.equal(typeof res.body.periods.week.newStudents, 'number');
+        assert.equal(typeof res.body.periods.month.newAgents, 'number');
+        assert.equal(typeof res.body.periods.year.sessionsBooked, 'number');
+        assert.equal(typeof res.body.periods.month.applicationsConverted, 'number');
+        assert.equal(res.body.charts.week.length, 7);
+        assert.equal(res.body.charts.year.length, 12);
+        assert.ok(Array.isArray(res.body.charts.month) && res.body.charts.month.length >= 28);
+    });
+
+    test('admin students list excludes admins/agents and student detail returns profile, applications, and appointments', async () => {
+        const student = await seedUser({ email: 'studentview@performic.test', role: 'user', fullName: 'Student Viewer' });
+        const list = await request(app)
+            .get('/api/admin/students?search=Student%20Viewer')
+            .set('Authorization', `Bearer ${adminToken}`);
+        assert.equal(list.status, 200);
+        assert.equal(list.body.data.length, 1);
+        assert.equal(list.body.data[0].id, student.id);
+        assert.equal(list.body.data[0].profile_completion, 100);
+
+        const detail = await request(app)
+            .get(`/api/admin/students/${student.id}`)
+            .set('Authorization', `Bearer ${adminToken}`);
+        assert.equal(detail.status, 200);
+        assert.equal(detail.body.student.email, 'studentview@performic.test');
+        assert.ok(Array.isArray(detail.body.applications));
+        assert.ok(Array.isArray(detail.body.appointments));
+
+        const agentAsStudent = await request(app)
+            .get(`/api/admin/students/${agent.id}`)
+            .set('Authorization', `Bearer ${adminToken}`);
+        assert.equal(agentAsStudent.status, 404);
+    });
+
+    test('agents can refer unregistered students, convert them, and auto-link when they later register', async () => {
+        const ext = await request(app)
+            .post('/api/agent/refer-external')
+            .set('Authorization', `Bearer ${agentToken}`)
+            .send({
+                studentName: 'Offline Lead',
+                email: 'offlinelead@performic.test',
+                phoneNumber: '9988776655',
+                stream: 'Engineering',
+                universityName: 'IIT Bombay',
+                address: 'Pune, Maharashtra',
+            });
+        assert.equal(ext.status, 201);
+        assert.equal(ext.body.referral_source, 'external');
+        assert.equal(ext.body.university_name, 'IIT Bombay');
+
+        const dup = await request(app)
+            .post('/api/agent/refer-external')
+            .set('Authorization', `Bearer ${agentToken}`)
+            .send({
+                studentName: 'Offline Lead',
+                email: 'offlinelead@performic.test',
+                phoneNumber: '9988776655',
+            });
+        assert.equal(dup.status, 409);
+
+        const myRefs = await request(app)
+            .get('/api/agent/my-referrals')
+            .set('Authorization', `Bearer ${agentToken}`);
+        assert.equal(myRefs.status, 200);
+        assert.ok(myRefs.body.data.some((r) => r.email === 'offlinelead@performic.test' && r.referral_source === 'external'));
+
+        const agentDetail = await request(app)
+            .get(`/api/admin/agents/${agent.id}`)
+            .set('Authorization', `Bearer ${adminToken}`);
+        assert.equal(agentDetail.status, 200);
+        const leadRow = agentDetail.body.referrals.find((r) => r.email === 'offlinelead@performic.test');
+        assert.ok(leadRow);
+
+        const convertExt = await request(app)
+            .put(`/api/admin/referrals/${leadRow.id}/status`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ status: 'Converted', source: 'external' });
+        assert.equal(convertExt.status, 200);
+        assert.equal(convertExt.body.referral_status, 'Converted');
+
+        // Student later registers an account with the same email -> carries referral attribution over.
+        const signup = await request(app)
+            .post('/api/auth/register')
+            .send({ fullName: 'Offline Lead', email: 'offlinelead@performic.test', password: TEST_PASSWORD });
+        assert.equal(signup.status, 201);
+        assert.equal(signup.body.user.referred_by, agent.id);
+        assert.equal(signup.body.user.referral_status, 'Converted');
     });
 });

@@ -35,6 +35,7 @@ import {
 } from '../controllers/adminPartnerController.mjs';
 import {
     getAllUsers, updateUserRole, getAllAgents, getAgentDetails, updateReferralStatus,
+    getAllStudents, getStudentDetails,
 } from '../controllers/adminUserController.mjs';
 import {
     getAllAppointments, updateAppointmentStatus, getAppointmentHistory,
@@ -103,6 +104,10 @@ router.put('/applications/:id', writeLimiter, validate({ params: idParamSchema, 
 router.get('/agents', searchLimiter, getAllAgents);
 router.get('/agents/:id', validate({ params: idParamSchema }), getAgentDetails);
 router.put('/referrals/:referralId/status', writeLimiter, validate({ body: referralStatusSchema }), updateReferralStatus);
+
+// Student management (registered users with role = 'user')
+router.get('/students', searchLimiter, getAllStudents);
+router.get('/students/:id', validate({ params: idParamSchema }), getStudentDetails);
 
 // Contact inbox
 router.get('/contact-messages', searchLimiter, listContactMessages);

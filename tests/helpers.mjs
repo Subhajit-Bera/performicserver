@@ -8,6 +8,7 @@ export const resetDatabase = async () => {
         TRUNCATE TABLE
             application_status_history,
             appointment_status_history,
+            agent_referrals,
             oauth_codes,
             sessions,
             contact_messages,

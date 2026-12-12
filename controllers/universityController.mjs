@@ -112,7 +112,7 @@ export const getTopUniversitiesByStream = asyncHandler(async (_req, res) => {
     const result = await pool.query(`
         WITH ranked AS (
             SELECT u.id, u.name, u.slug, u.location, u.city_slug, u.image_url, u.rating,
-                   u.admission_open, u.admission_year,
+                   u.courses_and_fees, u.admission_open, u.admission_year,
                    s.id AS stream_id, s.name AS stream_name, s.slug AS stream_slug,
                    ROW_NUMBER() OVER (PARTITION BY s.id ORDER BY u.rating DESC NULLS LAST, u.name ASC, u.id ASC) AS rank
             FROM universities u

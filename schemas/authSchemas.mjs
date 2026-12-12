@@ -97,8 +97,16 @@ export const applySchema = withAliases(
     z.object({
         universityId: z.coerce.number().int().positive('universityId must be a positive integer'),
         courseOfferingId: z.coerce.number().int().positive().nullish(),
+        courseOfferingIds: z.array(z.coerce.number().int().positive()).max(50).optional(),
+        courseName: z.string().trim().min(1).max(255).nullish(),
+        courseNames: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
     }),
-    { universityId: ['university_id'], courseOfferingId: ['course_offering_id'] }
+    {
+        universityId: ['university_id'],
+        courseOfferingId: ['course_offering_id'],
+        courseName: ['course_name'],
+        courseNames: ['course_names'],
+    }
 );
 
 export const bookAppointmentSchema = withAliases(

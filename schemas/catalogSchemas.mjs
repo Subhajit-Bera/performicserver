@@ -109,6 +109,7 @@ export const appointmentStatusSchema = z.object({
 
 export const referralStatusSchema = z.object({
     status: z.enum(['Not Referred', 'Referred', 'Converted']),
+    source: z.enum(['registered', 'external']).optional(),
 });
 
 export const roleSchema = z.object({

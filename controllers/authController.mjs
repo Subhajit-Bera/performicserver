@@ -17,6 +17,7 @@ import {
     consumeOauthCode,
 } from '../utils/sessionStore.mjs';
 import { sanitizeUser } from '../utils/http.mjs';
+import { linkExternalReferralOnSignup } from '../utils/referralLinker.mjs';
 
 // Constant-cost comparison for accounts that do not exist, which keeps login
 // timing from revealing whether an email is registered.
@@ -45,7 +46,7 @@ export const registerUser = asyncHandler(async (req, res) => {
              RETURNING ${USER_COLUMNS}`,
             [fullName, email, hashedPassword]
         );
-        return inserted.rows[0];
+        return linkExternalReferralOnSignup(client, email, inserted.rows[0], USER_COLUMNS);
     });
 
     return sendAuthTokens(req, res, user, 201);

@@ -140,6 +140,22 @@ CREATE TABLE IF NOT EXISTS appointments (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 13. External Agent Referrals Table (for unregistered student leads)
+CREATE TABLE IF NOT EXISTS agent_referrals (
+    id SERIAL PRIMARY KEY,
+    agent_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    linked_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    student_name CHARACTER VARYING(120) NOT NULL,
+    email CHARACTER VARYING(255) NOT NULL,
+    phone_number CHARACTER VARYING(30) NOT NULL,
+    stream CHARACTER VARYING(120),
+    university_name CHARACTER VARYING(255),
+    address TEXT,
+    referral_status CHARACTER VARYING(50) DEFAULT 'Referred' NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
 -- ==============================================================================
 -- Performance & Query Optimization Indexes
 -- ==============================================================================

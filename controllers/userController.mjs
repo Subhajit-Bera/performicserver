@@ -73,7 +73,7 @@ export const updateUserProfile = asyncHandler(async (req, res) => {
 
 export const applyToUniversity = asyncHandler(async (req, res) => {
     const userId = req.user.id;
-    const { universityId, courseOfferingId } = req.body;
+    const { universityId, courseOfferingId, courseOfferingIds, courseName, courseNames } = req.body;
 
     const applicant = await loadUser(userId);
     requireCompleteProfile(applicant);
@@ -88,7 +88,17 @@ export const applyToUniversity = asyncHandler(async (req, res) => {
         throw ApiError.unprocessable('Admissions are currently closed for this university');
     }
 
-    let offering = null;
+    const existingApp = await pool.query(
+        'SELECT id FROM applications WHERE user_id = $1 AND university_id = $2',
+        [userId, universityId]
+    );
+    if (existingApp.rows.length > 0) {
+        throw ApiError.conflict('You have already applied to this university');
+    }
+
+    let resolvedOfferingId = null;
+    const selectedCourseNames = [];
+
     if (courseOfferingId) {
         const offeringResult = await pool.query(
             `SELECT o.id, o.course_id, c.name AS course_name
@@ -97,17 +107,62 @@ export const applyToUniversity = asyncHandler(async (req, res) => {
              WHERE o.id = $1 AND o.university_id = $2`,
             [courseOfferingId, universityId]
         );
-        offering = offeringResult.rows[0];
+        const offering = offeringResult.rows[0];
         if (!offering) {
             throw ApiError.badRequest('Selected course is not offered by this university');
         }
+        resolvedOfferingId = offering.id;
+        selectedCourseNames.push(offering.course_name);
     }
+
+    if (Array.isArray(courseOfferingIds) && courseOfferingIds.length > 0) {
+        const uniqueIds = [...new Set(courseOfferingIds)];
+        const offeringsResult = await pool.query(
+            `SELECT o.id, c.name AS course_name
+             FROM university_course_offerings o
+             JOIN courses c ON c.id = o.course_id
+             WHERE o.university_id = $1 AND o.id = ANY($2::int[])
+             ORDER BY c.name ASC`,
+            [universityId, uniqueIds]
+        );
+        if (offeringsResult.rows.length !== uniqueIds.length) {
+            throw ApiError.badRequest('One or more selected courses are not offered by this university');
+        }
+        if (uniqueIds.length === 1 && !resolvedOfferingId) {
+            resolvedOfferingId = offeringsResult.rows[0].id;
+        }
+        for (const row of offeringsResult.rows) {
+            selectedCourseNames.push(row.course_name);
+        }
+    }
+
+    if (courseName) selectedCourseNames.push(courseName);
+    if (Array.isArray(courseNames)) {
+        for (const name of courseNames) selectedCourseNames.push(name);
+    }
+
+    const uniqueCourseNames = [...new Set(selectedCourseNames.map((n) => String(n).trim()).filter(Boolean))];
+    if (uniqueCourseNames.length === 1 && !resolvedOfferingId) {
+        const matchOffering = await pool.query(
+            `SELECT o.id
+             FROM university_course_offerings o
+             JOIN courses c ON c.id = o.course_id
+             WHERE o.university_id = $1 AND lower(btrim(c.name)) = lower(btrim($2))
+             LIMIT 1`,
+            [universityId, uniqueCourseNames[0]]
+        );
+        if (matchOffering.rows[0]) resolvedOfferingId = matchOffering.rows[0].id;
+    }
+
+    const storedCourseName = uniqueCourseNames.length > 0
+        ? uniqueCourseNames.join(', ').slice(0, 255)
+        : null;
 
     const inserted = await pool.query(
         `INSERT INTO applications (user_id, university_id, course_offering_id, course_name, university_name_snapshot, status)
          VALUES ($1, $2, $3, $4, $5, 'Applied')
          RETURNING id, user_id, university_id, course_offering_id, course_name, status, applied_at`,
-        [userId, universityId, offering?.id ?? null, offering?.course_name ?? null, university.name]
+        [userId, universityId, resolvedOfferingId, storedCourseName, university.name]
     );
 
     const application = inserted.rows[0];
