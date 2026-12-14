@@ -378,4 +378,16 @@ describe('public catalog and admin CRUD', () => {
         assert.equal(courseBySlug.status, 200);
         assert.ok(courseBySlug.body.data.some((c) => c.name === 'Aquaculture'));
     });
+
+    test('university state filter matches tracked states and "others"', async () => {
+        await seedUniversity({ name: 'Gamma Campus', location: 'Ahmedabad, Gujarat', rating: 4.5 });
+
+        const byKarnataka = await request(app).get('/api/universities?state=Karnataka');
+        assert.equal(byKarnataka.status, 200);
+        assert.deepEqual(byKarnataka.body.map((u) => u.name), ['Alpha Institute']);
+
+        const byOthers = await request(app).get('/api/universities?state=others');
+        assert.equal(byOthers.status, 200);
+        assert.deepEqual(byOthers.body.map((u) => u.name), ['Gamma Campus']);
+    });
 });

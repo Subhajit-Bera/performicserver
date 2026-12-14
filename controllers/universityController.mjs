@@ -16,6 +16,25 @@ const STREAM_AGGREGATES = `
 
 const DEFAULT_LIMIT = 100;
 
+const TRACKED_STATES = [
+    'West Bengal',
+    'Karnataka',
+    'Telangana',
+    'Tamil Nadu',
+    'Punjab',
+    'Uttar Pradesh',
+    'Bihar',
+    'Delhi',
+    'Odisha',
+    'Maharashtra',
+];
+
+const normalizeSlug = (value = '') =>
+    String(value)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-+|-+$)/g, '');
+
 export const getAllUniversities = asyncHandler(async (req, res) => {
     const query = req.validatedQuery ?? req.query;
     const { page, limit, offset } = parsePagination({
@@ -32,6 +51,19 @@ export const getAllUniversities = asyncHandler(async (req, res) => {
     if (query.city) {
         params.push(query.city.toLowerCase());
         filters.push(`u.city_slug = $${params.length}`);
+    }
+
+    const rawState = typeof query.state === 'string' ? query.state.trim() : '';
+    const stateSlug = normalizeSlug(rawState);
+    if (stateSlug && stateSlug !== 'all') {
+        if (stateSlug === 'others' || stateSlug === 'other') {
+            params.push(TRACKED_STATES.map((s) => `%${s}%`));
+            filters.push(`(u.location IS NULL OR NOT (u.location ILIKE ANY ($${params.length}::text[])))`);
+        } else {
+            const matchedState = TRACKED_STATES.find((s) => normalizeSlug(s) === stateSlug) || rawState;
+            params.push(`%${matchedState}%`);
+            filters.push(`u.location ILIKE $${params.length}`);
+        }
     }
 
     if (query.stream) {

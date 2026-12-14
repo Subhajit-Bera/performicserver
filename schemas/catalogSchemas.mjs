@@ -119,6 +119,7 @@ export const roleSchema = z.object({
 export const universityListQuerySchema = z.object({
     filter: z.enum(['top']).optional(),
     city: z.string().trim().max(120).optional(),
+    state: z.string().trim().max(120).optional(),
     stream: z.string().trim().max(120).optional(),
     search: z.string().trim().max(120).optional(),
     admission_open: z.enum(['true', 'false']).optional(),
