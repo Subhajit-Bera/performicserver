@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authMiddleware, adminMiddleware } from '../middleware/authMiddleware.mjs';
-import { writeLimiter, searchLimiter } from '../middleware/rateLimiters.mjs';
+import { writeLimiter, searchLimiter, uploadLimiter } from '../middleware/rateLimiters.mjs';
 import { validate } from '../utils/validate.mjs';
 import { idParamSchema } from '../schemas/authSchemas.mjs';
 import {
@@ -47,6 +47,7 @@ import {
 } from '../controllers/adminApplicationController.mjs';
 import { listContactMessages, markContactMessageHandled } from '../controllers/contactController.mjs';
 import { listSeoRecords, updateSeoRecord } from '../controllers/adminSeoController.mjs';
+import { uploadMiddleware, uploadAsset, deleteAsset } from '../controllers/adminUploadController.mjs';
 
 const router = Router();
 router.use(authMiddleware, adminMiddleware);
@@ -119,5 +120,9 @@ router.put('/contact-messages/:id/handled', writeLimiter, markContactMessageHand
 // SEO & editorial review metadata
 router.get('/seo', searchLimiter, listSeoRecords);
 router.put('/seo/:section/:id', writeLimiter, validate({ params: seoParamSchema, body: seoUpdateSchema }), updateSeoRecord);
+
+// Media asset uploads (Cloudflare R2)
+router.post('/uploads', uploadLimiter, uploadMiddleware, uploadAsset);
+router.delete('/uploads', uploadLimiter, deleteAsset);
 
 export default router;

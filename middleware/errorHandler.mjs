@@ -47,6 +47,13 @@ export const errorHandler = (err, req, res, next) => {
         return res.status(413).json({ message: 'Request body is too large', requestId });
     }
 
+    if (err?.name === 'MulterError') {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+            return res.status(413).json({ message: 'Uploaded file exceeds the maximum allowed size', requestId });
+        }
+        return res.status(400).json({ message: err.message || 'Invalid file upload', requestId });
+    }
+
     const translated = translateDatabaseError(err);
     if (translated) {
         return res.status(translated.status).json({

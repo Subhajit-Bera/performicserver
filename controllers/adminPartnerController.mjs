@@ -2,6 +2,7 @@ import pool from '../config/db.mjs';
 import { ApiError } from '../utils/ApiError.mjs';
 import { asyncHandler } from '../utils/asyncHandler.mjs';
 import { paginated, parsePagination, parseId } from '../utils/http.mjs';
+import { deleteAssetsSafely } from '../services/storageService.mjs';
 
 export const getAllPartnersAdmin = asyncHandler(async (req, res) => {
     const { page, limit, offset } = parsePagination(req.query);
@@ -42,6 +43,10 @@ export const createPartner = asyncHandler(async (req, res) => {
 export const updatePartner = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Partner id');
     const data = req.validatedBody ?? req.body;
+    const prevRes = await pool.query('SELECT logo_url FROM partners WHERE id = $1', [id]);
+    if (prevRes.rows.length === 0) throw ApiError.notFound('Partner not found');
+    const previousLogo = prevRes.rows[0].logo_url;
+
     const result = await pool.query(
         `UPDATE partners SET name=$1, location=$2, featured_text=$3, logo_url=$4,
                 link_stream_slug=$5, link_city_slug=$6, updated_at=now()
@@ -51,13 +56,19 @@ export const updatePartner = asyncHandler(async (req, res) => {
             data.logo_url ?? null, data.link_stream_slug ?? null, data.link_city_slug ?? null, id,
         ]
     );
-    if (result.rows.length === 0) throw ApiError.notFound('Partner not found');
-    return res.json(result.rows[0]);
+    const updated = result.rows[0];
+    if (previousLogo && previousLogo.trim() !== (updated.logo_url || '').trim()) {
+        await deleteAssetsSafely([previousLogo]);
+    }
+    return res.json(updated);
 });
 
 export const deletePartner = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Partner id');
-    const result = await pool.query('DELETE FROM partners WHERE id = $1', [id]);
+    const result = await pool.query('DELETE FROM partners WHERE id = $1 RETURNING logo_url', [id]);
     if (result.rowCount === 0) throw ApiError.notFound('Partner not found');
+    if (result.rows[0].logo_url) {
+        await deleteAssetsSafely([result.rows[0].logo_url]);
+    }
     return res.status(204).send();
 });

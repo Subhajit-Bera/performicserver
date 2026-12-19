@@ -40,6 +40,28 @@ const schema = z.object({
     AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
     WRITE_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
     SEARCH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
+    UPLOAD_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(40),
+
+    // Cloudflare R2 object storage (optional until configured; required at upload runtime)
+    R2_ACCOUNT_ID: z.string().trim().optional().default(''),
+    R2_ACCESS_KEY_ID: z.string().trim().optional().default(''),
+    R2_SECRET_ACCESS_KEY: z.string().trim().optional().default(''),
+    R2_BUCKET_NAME: z.string().trim().optional().default(''),
+    R2_PUBLIC_BASE_URL: z
+        .string()
+        .trim()
+        .optional()
+        .default('')
+        .transform((value) => value.replace(/\/+$/, ''))
+        .refine(
+            (value) => !value || /^https:\/\/[^/\s]+/i.test(value),
+            { message: 'R2_PUBLIC_BASE_URL must start with https://' }
+        ),
+    // Set to 'true' only on temporary demo deployments before attaching a custom domain like assets.performic.in
+    ALLOW_R2_DEV_PUBLIC_URL: z
+        .enum(['true', 'false', '1', '0'])
+        .default('false')
+        .transform((value) => value === 'true' || value === '1'),
 
     REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(3).default(0),
@@ -58,6 +80,15 @@ if (!parsed.success) {
         .map((issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`)
         .join('\n');
     console.error('[config] Invalid or missing environment configuration:\n' + details);
+    process.exit(1);
+}
+
+if (
+    parsed.data.NODE_ENV === 'production' &&
+    !parsed.data.ALLOW_R2_DEV_PUBLIC_URL &&
+    /\.r2\.dev(?:\/|$)/i.test(parsed.data.R2_PUBLIC_BASE_URL)
+) {
+    console.error('[config] R2_PUBLIC_BASE_URL must use a custom domain (e.g. https://assets.performic.in) in production, or set ALLOW_R2_DEV_PUBLIC_URL=true for temporary demo mode.');
     process.exit(1);
 }
 

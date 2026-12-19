@@ -5,7 +5,7 @@ import { paginated, parsePagination, parseId } from '../utils/http.mjs';
 import { slugify } from '../utils/slugify.mjs';
 
 const EXAM_FIELDS = [
-    'exam_date', 'exam_level', 'info', 'application_form', 'important_dates',
+    'icon_name', 'exam_date', 'exam_level', 'info', 'application_form', 'important_dates',
     'syllabus', 'exam_pattern', 'admit_card_details', 'result_details', 'cutoff_details',
 ];
 
@@ -16,7 +16,7 @@ const textOrNull = (value) => {
 };
 
 const buildParams = (data, slug) => [
-    data.name, slug,
+    data.name, slug, data.icon_name?.trim() || null,
     data.exam_date ?? null, data.exam_level ?? null, jsonb(data.info),
     jsonb(data.application_form), jsonb(data.important_dates), jsonb(data.syllabus),
     jsonb(data.exam_pattern), textOrNull(data.admit_card_details), textOrNull(data.result_details),
@@ -37,7 +37,7 @@ export const getAllExamsAdmin = asyncHandler(async (req, res) => {
 
     params.push(limit, offset);
     const rows = await pool.query(
-        `SELECT id, name, slug, exam_date, exam_level, created_at, updated_at
+        `SELECT id, name, slug, icon_name, exam_date, exam_level, created_at, updated_at
          FROM exams ${where}
          ORDER BY name ASC, id ASC
          LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -63,7 +63,7 @@ export const createExam = asyncHandler(async (req, res) => {
 
     const result = await pool.query(
         `INSERT INTO exams (name, slug, ${EXAM_FIELDS.join(', ')})
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING *`,
         buildParams(data, slug)
     );
@@ -79,10 +79,10 @@ export const updateExam = asyncHandler(async (req, res) => {
 
     const result = await pool.query(
         `UPDATE exams SET
-            name=$1, slug=$2, exam_date=$3, exam_level=$4, info=$5, application_form=$6,
-            important_dates=$7, syllabus=$8, exam_pattern=$9, admit_card_details=$10,
-            result_details=$11, cutoff_details=$12, updated_at=now()
-         WHERE id=$13 RETURNING *`,
+            name=$1, slug=$2, icon_name=$3, exam_date=$4, exam_level=$5, info=$6, application_form=$7,
+            important_dates=$8, syllabus=$9, exam_pattern=$10, admit_card_details=$11,
+            result_details=$12, cutoff_details=$13, updated_at=now()
+         WHERE id=$14 RETURNING *`,
         [...buildParams(data, slug), id]
     );
 

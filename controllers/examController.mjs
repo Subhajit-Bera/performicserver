@@ -3,7 +3,7 @@ import { ApiError } from '../utils/ApiError.mjs';
 import { asyncHandler } from '../utils/asyncHandler.mjs';
 
 export const EXAM_COLUMNS = `
-    id, name, slug, exam_date, exam_level, info, application_form, important_dates,
+    id, name, slug, icon_name, exam_date, exam_level, info, application_form, important_dates,
     syllabus, exam_pattern, admit_card_details, result_details, cutoff_details,
     created_at, updated_at, seo_title, seo_description, source_url, verified_by,
     verified_at, next_review_at, academic_year, noindex
@@ -11,7 +11,7 @@ export const EXAM_COLUMNS = `
 
 export const getAllExams = asyncHandler(async (_req, res) => {
     const result = await pool.query(
-        `SELECT id, name, slug, info, exam_date, exam_level, updated_at,
+        `SELECT id, name, slug, icon_name, info, exam_date, exam_level, updated_at,
                 seo_title, seo_description, source_url, verified_by, verified_at,
                 next_review_at, academic_year, noindex
          FROM exams

@@ -58,6 +58,7 @@ export const coursePayloadSchema = z.object({
 
 export const examPayloadSchema = z.object({
     name: z.string().trim().min(2).max(200),
+    icon_name: optionalText(60),
     exam_date: optionalText(60),
     exam_level: optionalText(100),
     info: z.union([z.record(z.string(), z.any()), z.array(z.any()), z.string(), z.null()]).optional(),

@@ -224,12 +224,14 @@ describe('public catalog and admin CRUD', () => {
             .set('Authorization', `Bearer ${adminToken}`)
             .send({
                 name: 'New Entrance Exam',
+                icon_name: 'Atom',
                 exam_level: 'State',
                 info: { conducting_body: 'State CET Cell' },
                 important_dates: { registration: '2026-01-05' },
                 admit_card_details: 'Download from official portal',
             });
         assert.equal(created.status, 201);
+        assert.equal(created.body.icon_name, 'Atom');
         assert.deepEqual(created.body.info, { conducting_body: 'State CET Cell' });
         assert.deepEqual(created.body.important_dates, { registration: '2026-01-05' });
         assert.equal(created.body.admit_card_details, 'Download from official portal');

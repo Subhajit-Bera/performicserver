@@ -3,8 +3,15 @@ import { ApiError } from '../utils/ApiError.mjs';
 import { asyncHandler } from '../utils/asyncHandler.mjs';
 import { paginated, parsePagination, parseId, parseIdList } from '../utils/http.mjs';
 import { slugify } from '../utils/slugify.mjs';
+import { deleteAssetsSafely } from '../services/storageService.mjs';
 
 const jsonb = (value, fallback) => JSON.stringify(value ?? fallback);
+const extractGalleryUrls = (gallery) => {
+    if (!Array.isArray(gallery)) return [];
+    return gallery
+        .map((item) => (typeof item === 'string' ? item : item?.url || '').trim())
+        .filter(Boolean);
+};
 
 const assertTopStreamSubset = (streamIds = [], topStreamIds = []) => {
     if (topStreamIds.length === 0) return;
@@ -174,7 +181,14 @@ export const updateUniversity = asyncHandler(async (req, res) => {
     const slug = slugify(data.name);
     if (!slug) throw ApiError.badRequest('University name must contain at least one alphanumeric character');
 
-    const university = await withTransaction(async (client) => {
+    const { university, removedAssetUrls } = await withTransaction(async (client) => {
+        const previousRes = await client.query(
+            'SELECT image_url, gallery_images FROM universities WHERE id = $1',
+            [id]
+        );
+        if (previousRes.rows.length === 0) throw ApiError.notFound('University not found');
+        const previous = previousRes.rows[0];
+
         const result = await client.query(
             `UPDATE universities SET
                 name=$1, slug=$2, location=$3, rating=$4, description=$5, image_url=$6,
@@ -189,16 +203,26 @@ export const updateUniversity = asyncHandler(async (req, res) => {
                 data.admission_year ?? null, Boolean(data.is_top_university), id,
             ]
         );
-        if (result.rows.length === 0) throw ApiError.notFound('University not found');
         const updated = result.rows[0];
 
         await replaceStreamLinks(client, id, streamIds);
         await replaceTopStreamLinks(client, id, topStreamIds);
         if (data.offerings !== undefined) await replaceOfferings(client, id, data.offerings);
 
-        return updated;
+        const nextUrls = new Set([
+            ...(updated.image_url ? [updated.image_url.trim()] : []),
+            ...extractGalleryUrls(updated.gallery_images),
+        ]);
+        const oldUrls = [
+            ...(previous.image_url ? [previous.image_url.trim()] : []),
+            ...extractGalleryUrls(previous.gallery_images),
+        ];
+        const removed = oldUrls.filter((u) => !nextUrls.has(u));
+
+        return { university: updated, removedAssetUrls: removed };
     });
 
+    await deleteAssetsSafely(removedAssetUrls);
     return res.json(university);
 });
 
@@ -214,8 +238,17 @@ export const deleteUniversity = asyncHandler(async (req, res) => {
         );
     }
 
-    const result = await pool.query('DELETE FROM universities WHERE id = $1', [id]);
+    const result = await pool.query(
+        'DELETE FROM universities WHERE id = $1 RETURNING image_url, gallery_images',
+        [id]
+    );
     if (result.rowCount === 0) throw ApiError.notFound('University not found');
+
+    const removed = result.rows[0];
+    await deleteAssetsSafely([
+        ...(removed.image_url ? [removed.image_url] : []),
+        ...extractGalleryUrls(removed.gallery_images),
+    ]);
 
     return res.status(204).send();
 });

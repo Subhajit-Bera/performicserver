@@ -50,3 +50,10 @@ export const contactLimiter = rateLimit({
     keyGenerator: (req) => `contact:${ipKey(req)}`,
     message: { message: 'Too many contact submissions. Please try again later.' },
 });
+
+export const uploadLimiter = rateLimit({
+    ...base,
+    limit: config.UPLOAD_RATE_LIMIT_MAX,
+    keyGenerator: keyByUserOrIp,
+    message: { message: 'Too many upload requests. Please slow down.' },
+});
