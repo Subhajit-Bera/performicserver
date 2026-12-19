@@ -127,3 +127,35 @@ export const universityListQuerySchema = z.object({
     page: z.coerce.number().int().min(1).optional(),
     limit: z.coerce.number().int().min(1).max(100).optional(),
 });
+
+const optionalDateString = z
+    .union([
+        z.literal(''),
+        z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'Date must be YYYY-MM-DD' }),
+        z.null(),
+    ])
+    .optional();
+
+export const seoParamSchema = z.object({
+    section: z.enum(['universities', 'courses', 'exams']),
+    id: z.coerce.number().int().positive(),
+});
+
+export const seoUpdateSchema = z.object({
+    seo_title: optionalText(160),
+    seo_description: optionalText(320),
+    source_url: z
+        .union([
+            z.literal(''),
+            z.string().trim().max(2048).refine((v) => /^https:\/\/[^/\s]+\/.*/i.test(v), {
+                message: 'source_url must be a valid https:// URL',
+            }),
+            z.null(),
+        ])
+        .optional(),
+    verified_by: optionalText(120),
+    verified_at: optionalDateString,
+    next_review_at: optionalDateString,
+    academic_year: optionalText(32),
+    noindex: z.coerce.boolean().optional(),
+});

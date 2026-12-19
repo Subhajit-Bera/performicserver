@@ -390,4 +390,58 @@ describe('public catalog and admin CRUD', () => {
         assert.equal(byOthers.status, 200);
         assert.deepEqual(byOthers.body.map((u) => u.name), ['Gamma Campus']);
     });
+
+    test('admin SEO endpoint lists records, validates updates, and reflects in public catalog', async () => {
+        const list = await request(app)
+            .get('/api/admin/seo?section=universities')
+            .set('Authorization', `Bearer ${adminToken}`);
+        assert.equal(list.status, 200);
+        assert.ok(list.body.summary.total >= 1);
+        const target = list.body.data.find((u) => u.name === 'Beta Institute');
+        assert.ok(target);
+
+        const badUrl = await request(app)
+            .put(`/api/admin/seo/universities/${target.id}`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ source_url: 'http://insecure.example.com/page' });
+        assert.equal(badUrl.status, 400);
+
+        const badSection = await request(app)
+            .put(`/api/admin/seo/partners/${target.id}`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ seo_title: 'Invalid section' });
+        assert.equal(badSection.status, 400);
+
+        const updated = await request(app)
+            .put(`/api/admin/seo/universities/${target.id}`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({
+                seo_title: 'Beta Institute Pune – Engineering Fees & Admissions',
+                seo_description: 'Compare courses, verified tuition fees, and admission timelines at Beta Institute Pune.',
+                source_url: 'https://beta.example.edu/admissions/2026',
+                verified_by: 'Editorial Lead',
+                verified_at: '2026-12-19',
+                next_review_at: '2027-06-01',
+                academic_year: '2026-27',
+                noindex: false,
+            });
+        assert.equal(updated.status, 200);
+        assert.equal(updated.body.flags.ready, true);
+
+        const pub = await request(app).get(`/api/universities/${target.slug}`);
+        assert.equal(pub.status, 200);
+        assert.equal(pub.body.seo_title, 'Beta Institute Pune – Engineering Fees & Admissions');
+        assert.ok(pub.body.updated_at);
+        assert.equal(pub.body.verified_by, 'Editorial Lead');
+        assert.equal(pub.body.noindex, false);
+
+        const readyList = await request(app)
+            .get('/api/admin/seo?status=ready&search=beta')
+            .set('Authorization', `Bearer ${adminToken}`);
+        assert.equal(readyList.status, 200);
+        assert.equal(readyList.body.data.length, 1);
+
+        const unauth = await request(app).get('/api/admin/seo');
+        assert.equal(unauth.status, 401);
+    });
 });

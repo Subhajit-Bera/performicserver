@@ -4,7 +4,10 @@ import { asyncHandler } from '../utils/asyncHandler.mjs';
 
 export const getAllCourses = asyncHandler(async (_req, res) => {
     const result = await pool.query(
-        'SELECT id, name, slug, description, icon_name FROM courses ORDER BY name ASC, id ASC'
+        `SELECT id, name, slug, description, icon_name, updated_at,
+                seo_title, seo_description, source_url, verified_by, verified_at,
+                next_review_at, academic_year, noindex
+         FROM courses ORDER BY name ASC, id ASC`
     );
     res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     return res.json(result.rows);
@@ -17,7 +20,10 @@ export const getCourseBySlug = asyncHandler(async (req, res) => {
     if (!slug) throw ApiError.badRequest('Invalid course slug');
 
     const courseResult = await pool.query(
-        'SELECT id, name, slug, description, icon_name FROM courses WHERE slug = $1',
+        `SELECT id, name, slug, description, icon_name, updated_at,
+                seo_title, seo_description, source_url, verified_by, verified_at,
+                next_review_at, academic_year, noindex
+         FROM courses WHERE slug = $1`,
         [slug]
     );
     if (courseResult.rows.length === 0) throw ApiError.notFound('Course not found');

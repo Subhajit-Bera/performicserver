@@ -14,6 +14,8 @@ import {
     appointmentStatusSchema,
     referralStatusSchema,
     roleSchema,
+    seoParamSchema,
+    seoUpdateSchema,
 } from '../schemas/catalogSchemas.mjs';
 
 import { getDashboardStats } from '../controllers/adminController.mjs';
@@ -44,6 +46,7 @@ import {
     getAllApplications, updateApplication, getApplicationHistory,
 } from '../controllers/adminApplicationController.mjs';
 import { listContactMessages, markContactMessageHandled } from '../controllers/contactController.mjs';
+import { listSeoRecords, updateSeoRecord } from '../controllers/adminSeoController.mjs';
 
 const router = Router();
 router.use(authMiddleware, adminMiddleware);
@@ -112,5 +115,9 @@ router.get('/students/:id', validate({ params: idParamSchema }), getStudentDetai
 // Contact inbox
 router.get('/contact-messages', searchLimiter, listContactMessages);
 router.put('/contact-messages/:id/handled', writeLimiter, markContactMessageHandled);
+
+// SEO & editorial review metadata
+router.get('/seo', searchLimiter, listSeoRecords);
+router.put('/seo/:section/:id', writeLimiter, validate({ params: seoParamSchema, body: seoUpdateSchema }), updateSeoRecord);
 
 export default router;
