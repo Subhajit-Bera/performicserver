@@ -2,9 +2,12 @@ services:
   - type: web
     name: performic-backend
     runtime: node
+    # Free web services sleep after 15 minutes without traffic and take about a
+    # minute to wake. Search crawlers time out during that minute, so move this
+    # service to a paid instance before launch.
     plan: free
     region: oregon
-    buildCommand: npm install && npm run migrate && npm run seed
+    buildCommand: npm install && npm run migrate
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:

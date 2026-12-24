@@ -7,8 +7,8 @@ const UNIVERSITY_COLUMNS = `
     u.id, u.name, u.slug, u.location, u.city_slug, u.rating, u.description, u.image_url, u.gallery_images,
     u.details, u.courses_and_fees, u.placements, u.facilities,
     u.admission_open, u.admission_year, u.is_top_university, u.created_at, u.updated_at,
-    u.seo_title, u.seo_description, u.source_url, u.verified_by, u.verified_at,
-    u.next_review_at, u.academic_year, u.noindex
+    u.seo_title, u.seo_description, u.source_url, u.verified_by, u.verified_at::text AS verified_at,
+    u.next_review_at::text AS next_review_at, u.academic_year, u.noindex
 `;
 
 const STREAM_AGGREGATES = `

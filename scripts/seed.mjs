@@ -1,7 +1,13 @@
 import bcrypt from 'bcryptjs';
 import pool, { closePool } from '../config/db.mjs';
+import { addColleges, addExams } from './content.mjs';
 
+// Sample catalogue data for local development and tests. Running it again resets
+// the sample universities and courses, so it must never touch live data.
 export const runSeed = async () => {
+    if (process.env.NODE_ENV === 'production') {
+        throw new Error('The sample data seed is disabled in production. Use "npm run content" for launch content.');
+    }
     const client = await pool.connect();
     try {
         console.log('[seed] Starting database seeding...');
@@ -76,7 +82,7 @@ export const runSeed = async () => {
                 name: 'Indian Institute of Technology, Bombay',
                 slug: 'iit-bombay',
                 location: 'Powai, Mumbai, Maharashtra',
-                rating: 4.9,
+                rating: null,
                 image_url: 'https://images.unsplash.com/photo-1562774053-701939374585?w=900&auto=format&fit=crop&q=80',
                 description: 'Recognized worldwide as a premier center of technical education and research. Set on the banks of Powai Lake.',
                 is_top: true,
@@ -112,7 +118,7 @@ export const runSeed = async () => {
                 name: 'Birla Institute of Technology and Science, Pilani',
                 slug: 'bits-pilani',
                 location: 'Pilani, Rajasthan',
-                rating: 4.8,
+                rating: null,
                 image_url: 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=900&auto=format&fit=crop&q=80',
                 description: 'All-India Institute for higher education deemed to be a university by UGC. Known for zero-attendance policy and Practice School.',
                 is_top: true,
@@ -148,7 +154,7 @@ export const runSeed = async () => {
                 name: 'Indian Institute of Management, Ahmedabad',
                 slug: 'iim-ahmedabad',
                 location: 'Vastrapur, Ahmedabad, Gujarat',
-                rating: 4.9,
+                rating: null,
                 image_url: 'https://images.unsplash.com/photo-1592280771190-3e2e4d571952?w=900&auto=format&fit=crop&q=80',
                 description: 'The foremost management institute in India, consistently ranked amongst the top business schools globally.',
                 is_top: true,
@@ -182,7 +188,7 @@ export const runSeed = async () => {
                 name: 'All India Institute of Medical Sciences',
                 slug: 'aiims-new-delhi',
                 location: 'Ansari Nagar, New Delhi, Delhi',
-                rating: 4.9,
+                rating: null,
                 image_url: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=900&auto=format&fit=crop&q=80',
                 description: 'Apex healthcare institute of India, established by an Act of Parliament with state-of-the-art super-specialty research wings.',
                 is_top: true,
@@ -216,7 +222,7 @@ export const runSeed = async () => {
                 name: 'National Institute of Design',
                 slug: 'nid-ahmedabad',
                 location: 'Paldi, Ahmedabad, Gujarat',
-                rating: 4.7,
+                rating: null,
                 image_url: 'https://images.unsplash.com/photo-1509062522246-3755977927d7?w=900&auto=format&fit=crop&q=80',
                 description: 'Institute of National Importance internationally renowned for education and research in industrial, textile, and communication design.',
                 is_top: true,
@@ -326,91 +332,23 @@ export const runSeed = async () => {
             }
         }
 
-        // 4. Exams
-        const exams = [
-            {
-                name: 'JEE Main 2026',
-                slug: 'jee-mains',
-                exam_date: 'April 4 - 15, 2026',
-                exam_level: 'National Level',
-                info: { mode: 'Computer Based Test (CBT)', conducting_body: 'National Testing Agency (NTA)', frequency: 'Twice a year' },
-            },
-            {
-                name: 'NEET UG 2026',
-                slug: 'neet',
-                exam_date: 'May 3, 2026',
-                exam_level: 'National Level',
-                info: { mode: 'Pen and Paper (OMR)', conducting_body: 'National Testing Agency (NTA)', frequency: 'Once a year' },
-            },
-            {
-                name: 'CAT 2026',
-                slug: 'cat',
-                exam_date: 'November 29, 2026',
-                exam_level: 'National Level',
-                info: { mode: 'Computer Based Test (CBT)', conducting_body: 'Indian Institute of Management', frequency: 'Once a year' },
-            },
-            {
-                name: 'BITSAT 2026',
-                slug: 'bitsat',
-                exam_date: 'May 20 - 24, 2026',
-                exam_level: 'University Level',
-                info: { mode: 'Online CBT', conducting_body: 'BITS Pilani', frequency: 'Two Sessions' },
-            },
-            {
-                name: 'NID DAT 2027',
-                slug: 'nid-dat',
-                exam_date: 'January 10, 2027',
-                exam_level: 'National Level',
-                info: { mode: 'Design Studio & Written Test', conducting_body: 'National Institute of Design', frequency: 'Annual' },
-            },
-        ];
+        // 4. Exam pages and Kolkata colleges use the same content as a live launch.
+        await addExams(client);
+        await addColleges(client);
 
-        for (const ex of exams) {
-            await client.query(
-                `INSERT INTO exams (name, slug, exam_date, exam_level, info)
-                 VALUES ($1, $2, $3, $4, $5)
-                 ON CONFLICT (slug) DO UPDATE SET
-                    name = EXCLUDED.name,
-                    exam_date = EXCLUDED.exam_date,
-                    exam_level = EXCLUDED.exam_level,
-                    info = EXCLUDED.info`,
-                [ex.name, ex.slug, ex.exam_date, ex.exam_level, JSON.stringify(ex.info)]
+        // 5. Optional administrator for a new local database. Existing accounts are never changed.
+        const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
+        const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+        if (adminEmail && adminPassword) {
+            if (adminPassword.length < 12) throw new Error('SEED_ADMIN_PASSWORD must be at least 12 characters long');
+            const { rowCount } = await client.query(
+                `INSERT INTO users (full_name, email, password_hash, role)
+                 VALUES ($1, $2, $3, 'admin'::user_role)
+                 ON CONFLICT (email) DO NOTHING`,
+                ['Administrator', adminEmail, await bcrypt.hash(adminPassword, 12)]
             );
+            console.log(rowCount ? '[seed] Administrator created.' : '[seed] Administrator already exists, left unchanged.');
         }
-
-        // 5. Partners
-        const partners = [
-            { name: 'Google Cloud Education', location: 'Bangalore, India', featured_text: 'Cloud certification curriculum & student developer labs', logo_url: 'https://images.unsplash.com/photo-1573164713988-8665fc963095?w=120&auto=format&fit=crop&q=80', stream: 'engineering' },
-            { name: 'Microsoft Enterprise', location: 'Hyderabad, India', featured_text: 'Campus hiring & Azure AI incubation programs', logo_url: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=120&auto=format&fit=crop&q=80', stream: 'engineering' },
-            { name: 'Deloitte Consulting', location: 'Mumbai, India', featured_text: 'Strategic case study competitions & executive mentorship', logo_url: 'https://images.unsplash.com/photo-1554774853-aae0a22c8aa4?w=120&auto=format&fit=crop&q=80', stream: 'management' },
-            { name: 'Amazon Web Services', location: 'Bangalore, India', featured_text: 'Undergraduate deep learning fellowships & cloud credits', logo_url: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=120&auto=format&fit=crop&q=80', stream: 'engineering' },
-        ];
-
-        for (const p of partners) {
-            await client.query(
-                `INSERT INTO partners (name, location, featured_text, logo_url, link_stream_slug)
-                 VALUES ($1, $2, $3, $4, $5)
-                 ON CONFLICT DO NOTHING`,
-                [p.name, p.location, p.featured_text, p.logo_url, p.stream]
-            );
-        }
-
-        // 6. Default Admin and Test User
-        const adminPassHash = await bcrypt.hash('Admin@12345', 10);
-        await client.query(
-            `INSERT INTO users (full_name, email, password_hash, role, phone_number, state_hometown, choice_of_stream, entry_level)
-             VALUES ($1, $2, $3, 'admin'::user_role, $4, $5, $6, $7)
-             ON CONFLICT (email) DO UPDATE SET role = 'admin'::user_role, password_hash = EXCLUDED.password_hash`,
-            ['System Administrator', 'admin@performic.com', adminPassHash, '9876543210', 'Maharashtra', 'Engineering', 'Graduate']
-        );
-
-        const agentPassHash = await bcrypt.hash('Agent@12345', 10);
-        await client.query(
-            `INSERT INTO users (full_name, email, password_hash, role, phone_number, state_hometown, choice_of_stream, entry_level)
-             VALUES ($1, $2, $3, 'agent'::user_role, $4, $5, $6, $7)
-             ON CONFLICT (email) DO UPDATE SET role = 'agent'::user_role, password_hash = EXCLUDED.password_hash`,
-            ['Campus Ambassador', 'agent@performic.com', agentPassHash, '9876543211', 'Karnataka', 'Engineering', 'Graduate']
-        );
 
         await client.query('COMMIT');
         console.log('[seed] Seeding completed successfully!');

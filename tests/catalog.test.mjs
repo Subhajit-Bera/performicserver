@@ -127,6 +127,9 @@ describe('public catalog and admin CRUD', () => {
         const exams = await request(app).get('/api/exams');
         assert.equal(exams.status, 200);
         assert.equal(exams.body.length, 1);
+        // A record without a syllabus and pattern is held back from search.
+        assert.equal(exams.body[0].has_placeholder, true);
+        assert.ok(!Object.hasOwn(exams.body[0], 'syllabus'));
         assert.match(exams.headers['cache-control'], /max-age/);
 
         const exam = await request(app).get('/api/exams/joint-entrance-test');
@@ -393,6 +396,25 @@ describe('public catalog and admin CRUD', () => {
         assert.deepEqual(byOthers.body.map((u) => u.name), ['Gamma Campus']);
     });
 
+    test('exam test content blocks readiness even with complete review fields', async () => {
+        const result = await pool.query(
+            `INSERT INTO exams (name, slug, exam_date, exam_level, info, syllabus)
+             VALUES ('Draft', 'draft-exam', '2026-04-10', 'National', '{}', $1) RETURNING id`,
+            [JSON.stringify({ topics: ['Test', 'test', 'Test', 'Test'] })]);
+        const id = result.rows[0].id;
+        const update = await request(app).put('/api/admin/seo/exams/' + id)
+            .set('Authorization', 'Bearer ' + adminToken)
+            .send({ seo_title: 'Draft exam', seo_description: 'An exam', verified_at: '2024-01-01',
+                source_url: 'https://exam.example.edu', verified_by: 'Editor', academic_year: '2026',
+                next_review_at: '2099-01-01' });
+        assert.equal(update.status, 200);
+        assert.equal(update.body.flags.unverified, false);
+        assert.equal(update.body.flags.placeholder, true);
+        assert.equal(update.body.flags.ready, false);
+        const list = await request(app).get('/api/exams');
+        assert.equal(list.body.find(row => row.id === id).has_placeholder, true);
+    });
+
     test('admin SEO endpoint lists records, validates updates, and reflects in public catalog', async () => {
         const list = await request(app)
             .get('/api/admin/seo?section=universities')
@@ -414,6 +436,12 @@ describe('public catalog and admin CRUD', () => {
             .send({ seo_title: 'Invalid section' });
         assert.equal(badSection.status, 400);
 
+        const put = body => request(app).put('/api/admin/seo/universities/' + target.id)
+            .set('Authorization', 'Bearer ' + adminToken).send(body);
+        for (const invalid of [{}, { noindex: 'false' }, { verified_at: '2026-02-30' },
+            { verified_at: '9999-01-01' }, { source_url: 'https://editor:pass@example.edu/' }]) {
+            assert.equal((await put(invalid)).status, 400);
+        }
         const updated = await request(app)
             .put(`/api/admin/seo/universities/${target.id}`)
             .set('Authorization', `Bearer ${adminToken}`)
@@ -422,8 +450,8 @@ describe('public catalog and admin CRUD', () => {
                 seo_description: 'Compare courses, verified tuition fees, and admission timelines at Beta Institute Pune.',
                 source_url: 'https://beta.example.edu/admissions/2026',
                 verified_by: 'Editorial Lead',
-                verified_at: '2026-12-19',
-                next_review_at: '2027-06-01',
+                verified_at: '2024-02-29',
+                next_review_at: '2099-06-01',
                 academic_year: '2026-27',
                 noindex: false,
             });
@@ -436,6 +464,16 @@ describe('public catalog and admin CRUD', () => {
         assert.ok(pub.body.updated_at);
         assert.equal(pub.body.verified_by, 'Editorial Lead');
         assert.equal(pub.body.noindex, false);
+        assert.equal(pub.body.verified_at, '2024-02-29');
+        assert.equal(pub.body.next_review_at, '2099-06-01');
+        assert.equal(updated.body.verified_at, pub.body.verified_at);
+        assert.equal((await put({ next_review_at: '2024-02-28' })).status, 400);
+        assert.equal((await put({ noindex: true })).body.flags.ready, false);
+        const partial = await put({ seo_title: 'Updated title' });
+        assert.equal(partial.body.noindex, true);
+        assert.equal(partial.body.source_url, pub.body.source_url);
+        assert.equal((await put({ noindex: false, next_review_at: '' })).body.flags.unverified, true);
+        assert.equal((await put({ next_review_at: '2099-06-01' })).body.flags.ready, true);
 
         const readyList = await request(app)
             .get('/api/admin/seo?status=ready&search=beta')

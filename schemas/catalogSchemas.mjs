@@ -1,3 +1,4 @@
+import { todayInIndia, validSource } from '../utils/seo.mjs';
 import { z } from 'zod';
 
 const optionalText = (max) => z.union([z.string().trim().max(max), z.null()]).optional().nullable();
@@ -132,7 +133,7 @@ export const universityListQuerySchema = z.object({
 const optionalDateString = z
     .union([
         z.literal(''),
-        z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'Date must be YYYY-MM-DD' }),
+        z.iso.date().refine(value => !value.startsWith('0000-')),
         z.null(),
     ])
     .optional();
@@ -148,15 +149,17 @@ export const seoUpdateSchema = z.object({
     source_url: z
         .union([
             z.literal(''),
-            z.string().trim().max(2048).refine((v) => /^https:\/\/[^/\s]+\/.*/i.test(v), {
+            z.string().trim().max(2048).refine(validSource, {
                 message: 'source_url must be a valid https:// URL',
             }),
             z.null(),
         ])
         .optional(),
     verified_by: optionalText(120),
-    verified_at: optionalDateString,
+    verified_at: optionalDateString.refine(value => !value || value <= todayInIndia(), {
+        message: 'Verification date cannot be in the future',
+    }),
     next_review_at: optionalDateString,
     academic_year: optionalText(32),
-    noindex: z.coerce.boolean().optional(),
-});
+    noindex: z.boolean().optional(),
+}).refine(data => Object.keys(data).length > 0, { message: 'Provide at least one SEO field' });
