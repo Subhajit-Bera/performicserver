@@ -23,16 +23,20 @@ export class ApiError extends Error {
         return new ApiError(404, message);
     }
 
-    static conflict(message = 'Resource already exists') {
-        return new ApiError(409, message);
+    static conflict(message = 'Resource already exists', details) {
+        return new ApiError(409, message, details);
     }
 
     static unprocessable(message = 'Request could not be processed', details) {
         return new ApiError(422, message, details);
     }
 
-    static tooMany(message = 'Too many requests') {
-        return new ApiError(429, message);
+    static tooMany(message = 'Too many requests', details) {
+        return new ApiError(429, message, details);
+    }
+
+    static unavailable(message = 'Service temporarily unavailable', details) {
+        return new ApiError(503, message, details);
     }
 }
 

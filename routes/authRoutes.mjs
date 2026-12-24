@@ -4,6 +4,9 @@ import passport from 'passport';
 import { timingSafeEqual } from 'node:crypto';
 import {
     registerUser,
+    verifySignup,
+    sendOtp,
+    resetPassword,
     loginUser,
     refreshToken,
     logoutUser,
@@ -14,9 +17,12 @@ import { validate } from '../utils/validate.mjs';
 import {
     registerSchema,
     loginSchema,
+    verifyOtpSchema,
+    sendOtpSchema,
+    resetPasswordSchema,
     oauthExchangeSchema,
 } from '../schemas/authSchemas.mjs';
-import { authLimiter } from '../middleware/rateLimiters.mjs';
+import { authLimiter, otpSendLimiter, otpVerifyLimiter } from '../middleware/rateLimiters.mjs';
 import { asyncHandler } from '../utils/asyncHandler.mjs';
 import {
     issueOauthStateCookie,
@@ -27,7 +33,10 @@ import {
 
 const router = Router();
 
-router.post('/register', authLimiter, validate({ body: registerSchema }), registerUser);
+router.post('/register', otpSendLimiter, validate({ body: registerSchema }), registerUser);
+router.post('/send-otp', otpSendLimiter, validate({ body: sendOtpSchema }), sendOtp);
+router.post('/verify-otp', otpVerifyLimiter, validate({ body: verifyOtpSchema }), verifySignup);
+router.post('/reset-password', otpVerifyLimiter, validate({ body: resetPasswordSchema }), resetPassword);
 router.post('/login', authLimiter, validate({ body: loginSchema }), loginUser);
 router.post('/refresh', refreshToken);
 router.post('/logout', logoutUser);

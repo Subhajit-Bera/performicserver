@@ -55,10 +55,6 @@ app.use(
         origin(origin, callback) {
             // Same-origin/server-to-server requests have no Origin header.
             if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-            // Allow Vercel preview and production deployments automatically
-            if (origin.endsWith('.vercel.app') || origin.endsWith('.onrender.com')) {
-                return callback(null, true);
-            }
             return callback(null, false);
         },
         credentials: true,

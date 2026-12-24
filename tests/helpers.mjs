@@ -1,5 +1,8 @@
 import bcrypt from 'bcryptjs';
+import request from 'supertest';
+import app from '../app.mjs';
 import pool, { closePool } from '../config/db.mjs';
+import { setEmailSenderForTests } from '../services/emailService.mjs';
 
 export const TEST_PASSWORD = 'Sup3rSecret!';
 
@@ -10,6 +13,7 @@ export const resetDatabase = async () => {
             appointment_status_history,
             agent_referrals,
             oauth_codes,
+            email_otps,
             sessions,
             contact_messages,
             applications,
@@ -32,6 +36,26 @@ export const teardown = async () => {
     await closePool();
 };
 
+/** Every code email that the app tried to send during the test. */
+export const mailbox = [];
+
+export const catchEmails = () => {
+    mailbox.length = 0;
+    setEmailSenderForTests(async (mail) => {
+        mailbox.push(mail);
+    });
+};
+
+/** Signs up through the API and enters the emailed code, as a visitor would. */
+export const registerAndVerify = async (payload) => {
+    catchEmails();
+    const started = await request(app).post('/api/auth/register').send(payload);
+    if (started.status !== 202) return started;
+    return request(app)
+        .post('/api/auth/verify-otp')
+        .send({ requestToken: started.body.requestToken, code: mailbox.at(-1).code });
+};
+
 export const seedUser = async ({
     email,
     password = TEST_PASSWORD,
@@ -46,8 +70,8 @@ export const seedUser = async ({
         `INSERT INTO users
             (full_name, email, password_hash, role, phone_number, whatsapp_number,
              state_hometown, choice_of_stream, entry_level, how_heard,
-             referred_by, referral_status)
-         VALUES ($1, lower($2), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+             referred_by, referral_status, email_verified_at)
+         VALUES ($1, lower($2), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
          RETURNING id, full_name, email, role, referral_status`,
         [
             fullName,

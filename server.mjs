@@ -3,6 +3,7 @@ import { config, isProduction } from './config/env.mjs';
 import pool, { closePool } from './config/db.mjs';
 import { log } from './middleware/requestContext.mjs';
 import scheduler from './services/schedulerService.mjs';
+import { backgroundIdle } from './utils/background.mjs';
 import { pendingMigrations } from './scripts/migrate.mjs';
 
 const databaseName = () => {
@@ -26,7 +27,8 @@ const shutdown = async (signal) => {
     if (server) {
         const closeServer = new Promise((resolve) => server.close(resolve));
         const timeout = new Promise((resolve) => setTimeout(resolve, 10000));
-        await Promise.race([closeServer, timeout]);
+        // Emails that are still being sent need the database, so they finish first.
+        await Promise.race([closeServer.then(backgroundIdle), timeout]);
     }
 
     try {
@@ -74,8 +76,8 @@ const boot = async () => {
         process.exit(1);
     }
 
-    server = app.listen(config.PORT, () => {
-        log('info', `PerFormic API listening on port ${config.PORT}`, { env: config.NODE_ENV, database: databaseName() });
+    server = app.listen(config.PORT, config.HOST, () => {
+        log('info', `PerFormic API listening on ${config.HOST}:${config.PORT}`, { env: config.NODE_ENV, database: databaseName() });
         if (config.ENABLE_SCHEDULER) scheduler.start();
     });
 

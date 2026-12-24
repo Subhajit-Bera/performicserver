@@ -4,7 +4,7 @@ import request from 'supertest';
 
 import app from '../app.mjs';
 import pool from '../config/db.mjs';
-import { resetDatabase, teardown, seedUser, TEST_PASSWORD } from './helpers.mjs';
+import { registerAndVerify, resetDatabase, teardown, seedUser, TEST_PASSWORD } from './helpers.mjs';
 
 const login = async (email) => {
     const res = await request(app).post('/api/auth/login').send({ email, password: TEST_PASSWORD });
@@ -320,9 +320,11 @@ describe('authorization and admin invariants', () => {
         assert.equal(convertExt.body.referral_status, 'Converted');
 
         // Student later registers an account with the same email -> carries referral attribution over.
-        const signup = await request(app)
-            .post('/api/auth/register')
-            .send({ fullName: 'Offline Lead', email: 'offlinelead@performic.test', password: TEST_PASSWORD });
+        const signup = await registerAndVerify({
+            fullName: 'Offline Lead',
+            email: 'offlinelead@performic.test',
+            password: TEST_PASSWORD,
+        });
         assert.equal(signup.status, 201);
         assert.equal(signup.body.user.referred_by, agent.id);
         assert.equal(signup.body.user.referral_status, 'Converted');

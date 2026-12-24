@@ -2,6 +2,7 @@ import pool from '../config/db.mjs';
 import { config, isTest } from '../config/env.mjs';
 import { log } from '../middleware/requestContext.mjs';
 import { pruneExpiredSessions, pruneExpiredOauthCodes } from '../utils/sessionStore.mjs';
+import { pruneOldCodes } from './otpService.mjs';
 
 /**
  * Periodic maintenance: expiry pruning, stale appointment progression and a heartbeat.
@@ -70,8 +71,12 @@ class SchedulerService {
     }
 
     async pruneExpired() {
-        const [sessions, codes] = await Promise.all([pruneExpiredSessions(), pruneExpiredOauthCodes()]);
-        return { expiredSessionsPruned: sessions, expiredOauthCodesPruned: codes };
+        const [sessions, codes, emailCodes] = await Promise.all([
+            pruneExpiredSessions(),
+            pruneExpiredOauthCodes(),
+            pruneOldCodes(),
+        ]);
+        return { expiredSessionsPruned: sessions, expiredOauthCodesPruned: codes, oldEmailCodesPruned: emailCodes };
     }
 
     /** Booked slots more than 24h in the past become "No Show" unless a human moved them on. */

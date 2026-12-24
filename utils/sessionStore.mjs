@@ -45,8 +45,8 @@ export const revokeSession = async (sessionId, reason) => {
     );
 };
 
-export const revokeUserSessions = async (userId, reason = 'policy') => {
-    const result = await pool.query(
+export const revokeUserSessions = async (userId, reason = 'policy', client = pool) => {
+    const result = await client.query(
         `UPDATE sessions SET revoked_at = now(), revoked_reason = $2 WHERE user_id = $1 AND revoked_at IS NULL`,
         [userId, truncate(reason, 60)]
     );

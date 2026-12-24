@@ -11,6 +11,8 @@ const secret = (name) =>
 
 const schema = z.object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    // Only this machine can reach the API directly. Nginx is the public entry point.
+    HOST: z.string().trim().min(1).default('127.0.0.1'),
     PORT: z.coerce.number().int().positive().max(65535).default(3001),
 
     DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
@@ -63,7 +65,21 @@ const schema = z.object({
         .default('false')
         .transform((value) => value === 'true' || value === '1'),
 
-    REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
+    // Shared with the frontend server so that its own catalogue requests skip the general rate limit.
+    INTERNAL_SSR_SECRET: z.string().trim().optional().default(''),
+
+    // Emailed codes for sign-up and password reset
+    OTP_SECRET: z.string().trim().optional().default(''),
+    EMAIL_MODE: z.enum(['smtp', 'console']).optional(),
+    EMAIL_DAILY_LIMIT: z.coerce.number().int().positive().default(90),
+    EMAIL_FROM: z.string().trim().min(3).default('PerFormic <no-reply@performic.in>'),
+    SMTP_HOST: z.string().trim().optional().default(''),
+    SMTP_PORT: z.coerce.number().int().positive().max(65535).default(587),
+    SMTP_USER: z.string().trim().optional().default(''),
+    SMTP_PASS: z.string().optional().default(''),
+
+    // Time to receive one whole request. A batch of photos needs more than 30 seconds on a slow connection.
+    REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(120000),
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(3).default(0),
     SCHEDULER_INTERVAL_MINUTES: z.coerce.number().int().positive().default(10),
     ENABLE_SCHEDULER: z
@@ -73,7 +89,34 @@ const schema = z.object({
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
 });
 
-const parsed = schema.safeParse(process.env);
+const DEV_OTP_SECRET = 'development-only-otp-secret-never-used-in-production';
+
+const checked = schema
+    .superRefine((value, ctx) => {
+        const production = value.NODE_ENV === 'production';
+        const fail = (path, message) => ctx.addIssue({ code: 'custom', path: [path], message });
+
+        for (const name of ['INTERNAL_SSR_SECRET', 'OTP_SECRET']) {
+            if ((production || value[name]) && value[name].length < 32) {
+                fail(name, `${name} must be at least 32 characters`);
+            }
+        }
+        if (production && value.EMAIL_MODE === 'console') {
+            fail('EMAIL_MODE', 'console mode writes codes to the log and is not allowed in production');
+        }
+        if (value.EMAIL_MODE === 'smtp' || (production && !value.EMAIL_MODE)) {
+            for (const name of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS']) {
+                if (!value[name]) fail(name, `${name} is required to send email`);
+            }
+        }
+    })
+    .transform((value) => ({
+        ...value,
+        OTP_SECRET: value.OTP_SECRET || DEV_OTP_SECRET,
+        EMAIL_MODE: value.EMAIL_MODE ?? (value.NODE_ENV === 'production' ? 'smtp' : 'console'),
+    }));
+
+const parsed = checked.safeParse(process.env);
 
 if (!parsed.success) {
     const details = parsed.error.issues

@@ -27,8 +27,7 @@ export const verifyAccessToken = (token) =>
 export const refreshCookieOptions = () => ({
     httpOnly: true,
     secure: isProduction,
-    sameSite: isProduction ? 'none' : 'lax',
-    partitioned: isProduction,
+    sameSite: 'lax',
     path: '/api/auth',
     maxAge: config.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
 });
@@ -83,9 +82,8 @@ export const buildClientRedirectUrl = (pathname, params = {}, rawClientUrl = con
 
 /**
  * OAuth handoff. Only a single-use code travels in the redirect URL.
- * The refresh cookie is intentionally issued during POST /api/auth/oauth/exchange
- * (a frontend-origin XHR) so CHIPS/Partitioned cookies land in the frontend's
- * top-level site partition rather than the API origin's partition.
+ * The refresh cookie is issued when the page trades that code in
+ * POST /api/auth/oauth/exchange, never on the redirect itself.
  */
 export const startOauthHandoff = async (req, res, user) => {
     const { code } = await withTransaction(async (client) => {

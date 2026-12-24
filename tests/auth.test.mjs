@@ -10,7 +10,7 @@ import {
     oauthStateCookieOptions,
     startOauthHandoff,
 } from '../utils/tokenUtils.mjs';
-import { resetDatabase, teardown, TEST_PASSWORD } from './helpers.mjs';
+import { registerAndVerify, resetDatabase, teardown, TEST_PASSWORD } from './helpers.mjs';
 
 const jar = (res) => (res.headers['set-cookie'] ?? []).map((c) => c.split(';')[0]).join('; ');
 
@@ -24,7 +24,7 @@ describe('authentication', () => {
     after(teardown);
 
     test('registers a user, hashes the password and never leaks it', async () => {
-        const res = await register({ fullName: 'Asha Rao', email: 'Asha@Example.com', password: TEST_PASSWORD });
+        const res = await registerAndVerify({ fullName: 'Asha Rao', email: 'Asha@Example.com', password: TEST_PASSWORD });
         assert.equal(res.status, 201);
         assert.equal(res.body.user.email, 'asha@example.com');
         assert.equal(res.body.user.password_hash, undefined);
@@ -36,6 +36,7 @@ describe('authentication', () => {
     test('rejects duplicate registration with 409', async () => {
         const res = await register({ fullName: 'Asha Rao', email: 'asha@example.com', password: TEST_PASSWORD });
         assert.equal(res.status, 409);
+        assert.equal(res.body.details.code, 'ACCOUNT_EXISTS');
     });
 
     test('rejects weak passwords and malformed emails with 400', async () => {
@@ -100,6 +101,7 @@ describe('authentication', () => {
 
     test('logout revokes the session so the refresh token stops working', async () => {
         const loggedIn = await login({ email: 'asha@example.com', password: TEST_PASSWORD });
+        assert.equal(loggedIn.status, 200);
         const cookie = jar(loggedIn);
 
         const out = await request(app).post('/api/auth/logout').set('Cookie', cookie).send({});

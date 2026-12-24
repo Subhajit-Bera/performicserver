@@ -1,7 +1,7 @@
 -- ==============================================================================
 -- PerFormic -- Complete Production Database Bootstrap Script (PostgreSQL 13+)
 -- ==============================================================================
--- Matches migrations 0001_baseline.sql through 0008_exam_icon.sql exactly.
+-- Matches migrations 0001_baseline.sql through 0009_email_otp.sql exactly.
 -- Clean schema ONLY: no sample data, no legacy dropped columns, no passwords,
 -- and no pg_dump/psql-only meta-commands (works in psql, pgAdmin, DBeaver,
 -- Neon SQL Editor, Supabase SQL Editor, Render Postgres, and AWS RDS).
@@ -14,7 +14,7 @@
 -- After running this script:
 --   1. Deploy performicserver and performicfrontend with your production env vars
 --      (including Cloudflare R2 credentials for admin image uploads).
---   2. Start the server — pendingMigrations() will see 0001..0008 as applied.
+--   2. Start the server — pendingMigrations() will see 0001..0009 as applied.
 --   3. Sign up once on the website (email/password or Google), then promote your
 --      account to admin:
 --        UPDATE users SET role = 'admin' WHERE lower(email) = 'you@example.com';
@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS users (
     referral_status        CHARACTER VARYING(50) DEFAULT 'Not Referred',
     created_at             TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
+    email_verified_at      TIMESTAMPTZ,
     CONSTRAINT users_referral_status_check CHECK (referral_status IN ('Not Referred', 'Referred', 'Converted')),
     CONSTRAINT users_phone_length_check CHECK (phone_number IS NULL OR char_length(phone_number) <= 20)
 );
@@ -212,6 +213,29 @@ CREATE TABLE IF NOT EXISTS oauth_codes (
     expires_at  TIMESTAMPTZ NOT NULL,
     consumed_at TIMESTAMPTZ,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Codes for sign-up and password reset. A pending sign-up lives here until its code
+-- is verified. No users row exists before that.
+CREATE TABLE IF NOT EXISTS email_otps (
+    id                    BIGSERIAL PRIMARY KEY,
+    email                 CHARACTER VARYING(255) NOT NULL,
+    purpose               CHARACTER VARYING(40) NOT NULL
+                              CHECK (purpose IN ('signup', 'password_reset')),
+    request_token_hash    TEXT NOT NULL,
+    code_hash             TEXT NOT NULL,
+    pending_full_name     CHARACTER VARYING(100),
+    pending_password_hash CHARACTER VARYING(255),
+    attempts              SMALLINT NOT NULL DEFAULT 0,
+    max_attempts          SMALLINT NOT NULL DEFAULT 5,
+    expires_at            TIMESTAMPTZ NOT NULL,
+    consumed_at           TIMESTAMPTZ,
+    ip_address            INET,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT email_otps_signup_has_pending CHECK (
+        purpose <> 'signup'
+        OR (pending_full_name IS NOT NULL AND pending_password_hash IS NOT NULL)
+    )
 );
 
 -- ------------------------------------------------------------------------------
@@ -348,6 +372,10 @@ CREATE INDEX IF NOT EXISTS idx_sessions_family_id ON sessions(family_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_active_expiry ON sessions(expires_at) WHERE revoked_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_oauth_codes_expires ON oauth_codes(expires_at);
 
+CREATE INDEX IF NOT EXISTS idx_email_otps_request ON email_otps (request_token_hash, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_email_otps_email ON email_otps (lower(email), purpose, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_email_otps_created ON email_otps (created_at);
+
 CREATE INDEX IF NOT EXISTS idx_universities_top_rating ON universities(is_top_university, rating DESC);
 CREATE INDEX IF NOT EXISTS idx_universities_courses_and_fees ON universities USING gin (courses_and_fees);
 CREATE INDEX IF NOT EXISTS idx_universities_city_slug ON universities(city_slug);
@@ -411,7 +439,7 @@ BEGIN
 END $$;
 
 -- ------------------------------------------------------------------------------
--- Record migrations as applied (0001..0008)
+-- Record migrations as applied (0001..0009)
 -- ------------------------------------------------------------------------------
 INSERT INTO schema_migrations (version, filename) VALUES
     ('0001_baseline', '0001_baseline.sql'),
@@ -421,7 +449,8 @@ INSERT INTO schema_migrations (version, filename) VALUES
     ('0005_university_gallery', '0005_university_gallery.sql'),
     ('0006_agent_referrals', '0006_agent_referrals.sql'),
     ('0007_seo_metadata', '0007_seo_metadata.sql'),
-    ('0008_exam_icon', '0008_exam_icon.sql')
+    ('0008_exam_icon', '0008_exam_icon.sql'),
+    ('0009_email_otp', '0009_email_otp.sql')
 ON CONFLICT (version) DO NOTHING;
 
 COMMIT;

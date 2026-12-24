@@ -50,6 +50,27 @@ export const loginSchema = z.object({
     password: z.string().min(1, 'Password is required').max(200),
 });
 
+const requestTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Invalid request token');
+const codeSchema = z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code');
+
+export const verifyOtpSchema = z.object({ requestToken: requestTokenSchema, code: codeSchema });
+
+// A password reset is asked for by email. A sign-up resend is asked for by its token.
+export const sendOtpSchema = z.union([
+    z.object({
+        purpose: z.literal('password_reset'),
+        email: emailSchema,
+        requestToken: requestTokenSchema.optional(),
+    }),
+    z.object({ purpose: z.literal('signup').default('signup'), requestToken: requestTokenSchema }),
+]);
+
+export const resetPasswordSchema = z.object({
+    requestToken: requestTokenSchema,
+    code: codeSchema,
+    newPassword: passwordSchema,
+});
+
 export const oauthExchangeSchema = z.object({
     code: z.string().min(16, 'Invalid authorization code').max(128),
 });
