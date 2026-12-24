@@ -1,1370 +1,442 @@
 -- ==============================================================================
--- PerFormic -- complete current database schema (PostgreSQL 17)
--- Generated with:  pg_dump --schema-only --no-owner --no-privileges
--- from a fully migrated database (0001_baseline .. 0004_timestamps applied).
+-- PerFormic -- Complete Production Database Bootstrap Script (PostgreSQL 13+)
+-- ==============================================================================
+-- Matches migrations 0001_baseline.sql through 0008_exam_icon.sql exactly.
+-- Clean schema ONLY: no sample data, no legacy dropped columns, no passwords,
+-- and no pg_dump/psql-only meta-commands (works in psql, pgAdmin, DBeaver,
+-- Neon SQL Editor, Supabase SQL Editor, Render Postgres, and AWS RDS).
 --
--- The source of truth is the migrations/ directory, applied by `npm run migrate`.
--- This file is a read-only reference for what the final schema looks like; use it
--- to bootstrap a brand new database in one shot instead of running the migrations.
+-- Usage (recommended, via psql):
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f schema.sql
+--
+-- Or copy & paste the entire file into your database provider's SQL Editor.
+--
+-- After running this script:
+--   1. Deploy performicserver and performicfrontend with your production env vars
+--      (including Cloudflare R2 credentials for admin image uploads).
+--   2. Start the server — pendingMigrations() will see 0001..0008 as applied.
+--   3. Sign up once on the website (email/password or Google), then promote your
+--      account to admin:
+--        UPDATE users SET role = 'admin' WHERE lower(email) = 'you@example.com';
+--   4. Sign in to /admin to add streams, courses, exams, universities, partners,
+--      and upload images directly to Cloudflare R2.
 -- ==============================================================================
 
---
--- PostgreSQL database dump
---
+BEGIN;
 
-\restrict OCMahWsQUf3yufKbpcRX7HpI3s5jmj2x2d9hoMcE1j4lGvEFV3jM47DCFxtEO1q
+-- ------------------------------------------------------------------------------
+-- Enum types
+-- ------------------------------------------------------------------------------
+DO $$ BEGIN
+    CREATE TYPE user_role AS ENUM ('user', 'admin', 'agent');
+EXCEPTION
+    WHEN duplicate_object THEN NULL;
+END $$;
 
--- Dumped from database version 17.6
--- Dumped by pg_dump version 17.6
-
-SET statement_timeout = 0;
-SET lock_timeout = 0;
-SET idle_in_transaction_session_timeout = 0;
-SET transaction_timeout = 0;
-SET client_encoding = 'UTF8';
-SET standard_conforming_strings = on;
-SELECT pg_catalog.set_config('search_path', '', false);
-SET check_function_bodies = false;
-SET xmloption = content;
-SET client_min_messages = warning;
-SET row_security = off;
-
---
--- Name: user_role; Type: TYPE; Schema: public; Owner: -
---
-
-CREATE TYPE public.user_role AS ENUM (
-    'user',
-    'admin',
-    'agent'
-);
-
-
---
--- Name: immutable_slug(text); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.immutable_slug(input text) RETURNS text
-    LANGUAGE sql IMMUTABLE
-    AS $_$
-    SELECT NULLIF(
-        regexp_replace(
-            regexp_replace(lower(coalesce(input, '')), '[^a-z0-9]+', '-', 'g'),
-            '(^-+|-+$)', '', 'g'
-        ), '');
-$_$;
-
-
---
--- Name: set_updated_at(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.set_updated_at() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
+-- ------------------------------------------------------------------------------
+-- Helper functions
+-- ------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger
+LANGUAGE plpgsql AS $$
 BEGIN
     NEW.updated_at = now();
     RETURN NEW;
 END $$;
 
+-- Immutable slug helper used by the generated universities.city_slug column.
+CREATE OR REPLACE FUNCTION immutable_slug(input text) RETURNS text
+LANGUAGE sql IMMUTABLE AS $$
+    SELECT NULLIF(
+        regexp_replace(
+            regexp_replace(lower(coalesce(input, '')), '[^a-z0-9]+', '-', 'g'),
+            '(^-+|-+$)', '', 'g'
+        ), '');
+$$;
 
-SET default_tablespace = '';
-
-SET default_table_access_method = heap;
-
---
--- Name: application_status_history; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.application_status_history (
-    id integer NOT NULL,
-    application_id integer NOT NULL,
-    from_status character varying(50),
-    to_status character varying(50) NOT NULL,
-    changed_by integer,
-    note text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+-- ------------------------------------------------------------------------------
+-- Migration registry (keeps `npm run migrate` and server boot check in sync)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version    TEXT PRIMARY KEY,
+    filename   TEXT NOT NULL,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-
---
--- Name: application_status_history_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.application_status_history_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: application_status_history_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.application_status_history_id_seq OWNED BY public.application_status_history.id;
-
-
---
--- Name: applications; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.applications (
-    id integer NOT NULL,
-    user_id integer NOT NULL,
-    university_id integer NOT NULL,
-    course_name character varying(255),
-    status character varying(50) DEFAULT 'Applied'::character varying NOT NULL,
-    applied_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    course_offering_id integer,
-    university_name_snapshot character varying(255),
-    updated_by integer,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT applications_status_check CHECK (((status)::text = ANY ((ARRAY['Applied'::character varying, 'Called'::character varying, 'Converted'::character varying, 'Rejected'::character varying])::text[])))
+-- ------------------------------------------------------------------------------
+-- Core catalogue tables
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS streams (
+    id         SERIAL PRIMARY KEY,
+    name       CHARACTER VARYING(100) NOT NULL UNIQUE,
+    slug       CHARACTER VARYING(100) NOT NULL UNIQUE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-
---
--- Name: applications_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.applications_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: applications_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.applications_id_seq OWNED BY public.applications.id;
-
-
---
--- Name: appointment_status_history; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.appointment_status_history (
-    id integer NOT NULL,
-    appointment_id integer NOT NULL,
-    from_status character varying(50),
-    to_status character varying(50) NOT NULL,
-    changed_by integer,
-    note text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+CREATE TABLE IF NOT EXISTS universities (
+    id                SERIAL PRIMARY KEY,
+    name              CHARACTER VARYING(255) NOT NULL,
+    slug              CHARACTER VARYING(255) NOT NULL UNIQUE,
+    location          CHARACTER VARYING(255),
+    image_url         TEXT,
+    rating            NUMERIC(2, 1) DEFAULT 0.0,
+    description       TEXT,
+    details           JSONB,
+    courses_and_fees  JSONB,
+    placements        JSONB,
+    facilities        TEXT[],
+    admission_open    BOOLEAN DEFAULT FALSE,
+    admission_year    INTEGER,
+    created_at        TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    is_top_university BOOLEAN DEFAULT FALSE,
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    city_slug         CHARACTER VARYING(120) GENERATED ALWAYS AS (
+                          immutable_slug(split_part(coalesce(location, ''), ',', 1))
+                      ) STORED,
+    gallery_images    JSONB NOT NULL DEFAULT '[]'::jsonb,
+    seo_title         VARCHAR(160),
+    seo_description   VARCHAR(320),
+    source_url        TEXT,
+    verified_by       VARCHAR(120),
+    verified_at       DATE,
+    next_review_at    DATE,
+    academic_year     VARCHAR(32),
+    noindex           BOOLEAN NOT NULL DEFAULT FALSE,
+    CONSTRAINT universities_rating_range CHECK (rating IS NULL OR (rating >= 0 AND rating <= 5)),
+    CONSTRAINT universities_admission_year_range CHECK (admission_year IS NULL OR (admission_year BETWEEN 2000 AND 2100))
 );
 
-
---
--- Name: appointment_status_history_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.appointment_status_history_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: appointment_status_history_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.appointment_status_history_id_seq OWNED BY public.appointment_status_history.id;
-
-
---
--- Name: appointments; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.appointments (
-    id integer NOT NULL,
-    user_id integer NOT NULL,
-    appointment_date timestamp with time zone NOT NULL,
-    notes text,
-    status character varying(50) DEFAULT 'Booked'::character varying NOT NULL,
-    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT appointments_notes_length CHECK (((notes IS NULL) OR (char_length(notes) <= 1000))),
-    CONSTRAINT appointments_status_check CHECK (((status)::text = ANY ((ARRAY['Booked'::character varying, 'Called'::character varying, 'Converted'::character varying, 'Cancelled'::character varying, 'Completed'::character varying, 'No Show'::character varying])::text[])))
+CREATE TABLE IF NOT EXISTS courses (
+    id              SERIAL PRIMARY KEY,
+    name            CHARACTER VARYING(100) NOT NULL,
+    slug            CHARACTER VARYING(100) NOT NULL UNIQUE,
+    description     TEXT,
+    icon_name       CHARACTER VARYING(50),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    seo_title       VARCHAR(160),
+    seo_description VARCHAR(320),
+    source_url      TEXT,
+    verified_by     VARCHAR(120),
+    verified_at     DATE,
+    next_review_at  DATE,
+    academic_year   VARCHAR(32),
+    noindex         BOOLEAN NOT NULL DEFAULT FALSE
 );
 
-
---
--- Name: appointments_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.appointments_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: appointments_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.appointments_id_seq OWNED BY public.appointments.id;
-
-
---
--- Name: contact_messages; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.contact_messages (
-    id integer NOT NULL,
-    name character varying(120) NOT NULL,
-    email character varying(255) NOT NULL,
-    phone character varying(30),
-    message text NOT NULL,
-    ip_address inet,
-    user_agent text,
-    handled_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+CREATE TABLE IF NOT EXISTS exams (
+    id                 SERIAL PRIMARY KEY,
+    name               CHARACTER VARYING(100) NOT NULL,
+    slug               CHARACTER VARYING(100) NOT NULL UNIQUE,
+    exam_date          CHARACTER VARYING(100),
+    exam_level         CHARACTER VARYING(100),
+    info               JSONB,
+    application_form   JSONB,
+    important_dates    JSONB,
+    syllabus           JSONB,
+    exam_pattern       JSONB,
+    admit_card_details TEXT,
+    result_details     TEXT,
+    cutoff_details     TEXT,
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    seo_title          VARCHAR(160),
+    seo_description    VARCHAR(320),
+    source_url         TEXT,
+    verified_by        VARCHAR(120),
+    verified_at        DATE,
+    next_review_at     DATE,
+    academic_year      VARCHAR(32),
+    noindex            BOOLEAN NOT NULL DEFAULT FALSE,
+    icon_name          CHARACTER VARYING(60)
 );
 
-
---
--- Name: contact_messages_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.contact_messages_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: contact_messages_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.contact_messages_id_seq OWNED BY public.contact_messages.id;
-
-
---
--- Name: courses; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.courses (
-    id integer NOT NULL,
-    name character varying(100) NOT NULL,
-    slug character varying(100) NOT NULL,
-    description text,
-    icon_name character varying(50),
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+CREATE TABLE IF NOT EXISTS partners (
+    id               SERIAL PRIMARY KEY,
+    name             CHARACTER VARYING(100) NOT NULL,
+    location         CHARACTER VARYING(100),
+    featured_text    CHARACTER VARYING(255),
+    logo_url         TEXT,
+    link_stream_slug CHARACTER VARYING(100),
+    link_city_slug   CHARACTER VARYING(100),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-
---
--- Name: courses_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.courses_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: courses_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.courses_id_seq OWNED BY public.courses.id;
-
-
---
--- Name: exams; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.exams (
-    id integer NOT NULL,
-    name character varying(100) NOT NULL,
-    slug character varying(100) NOT NULL,
-    exam_date character varying(100),
-    exam_level character varying(100),
-    info jsonb,
-    application_form jsonb,
-    important_dates jsonb,
-    syllabus jsonb,
-    exam_pattern jsonb,
-    admit_card_details text,
-    result_details text,
-    cutoff_details text,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+-- ------------------------------------------------------------------------------
+-- Users, auth sessions, and OAuth handoff
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS users (
+    id                     SERIAL PRIMARY KEY,
+    google_id              CHARACTER VARYING(255) UNIQUE,
+    full_name              CHARACTER VARYING(100) NOT NULL,
+    email                  CHARACTER VARYING(255) NOT NULL UNIQUE,
+    password_hash          CHARACTER VARYING(255),
+    role                   user_role NOT NULL DEFAULT 'user'::user_role,
+    phone_number           CHARACTER VARYING(20),
+    whatsapp_number        CHARACTER VARYING(20),
+    state_hometown         CHARACTER VARYING(100),
+    choice_of_stream       CHARACTER VARYING(100),
+    choice_of_stream_other CHARACTER VARYING(100),
+    entry_level            CHARACTER VARYING(100),
+    entry_level_other      CHARACTER VARYING(100),
+    how_heard              CHARACTER VARYING(100),
+    how_heard_other        CHARACTER VARYING(100),
+    referred_by            INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    referral_status        CHARACTER VARYING(50) DEFAULT 'Not Referred',
+    created_at             TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT users_referral_status_check CHECK (referral_status IN ('Not Referred', 'Referred', 'Converted')),
+    CONSTRAINT users_phone_length_check CHECK (phone_number IS NULL OR char_length(phone_number) <= 20)
 );
 
-
---
--- Name: exams_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.exams_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: exams_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.exams_id_seq OWNED BY public.exams.id;
-
-
---
--- Name: oauth_codes; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.oauth_codes (
-    code character varying(128) NOT NULL,
-    session_id uuid NOT NULL,
-    user_id integer NOT NULL,
-    expires_at timestamp with time zone NOT NULL,
-    consumed_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+CREATE TABLE IF NOT EXISTS sessions (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash     TEXT NOT NULL UNIQUE,
+    family_id      UUID NOT NULL,
+    parent_id      UUID REFERENCES sessions(id) ON DELETE SET NULL,
+    user_agent     TEXT,
+    ip_address     INET,
+    expires_at     TIMESTAMPTZ NOT NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_used_at   TIMESTAMPTZ,
+    revoked_at     TIMESTAMPTZ,
+    revoked_reason CHARACTER VARYING(60)
 );
 
-
---
--- Name: partners; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.partners (
-    id integer NOT NULL,
-    name character varying(100) NOT NULL,
-    location character varying(100),
-    featured_text character varying(255),
-    logo_url text,
-    link_stream_slug character varying(100),
-    link_city_slug character varying(100),
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+CREATE TABLE IF NOT EXISTS oauth_codes (
+    code        CHARACTER VARYING(128) PRIMARY KEY,
+    session_id  UUID NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-
---
--- Name: partners_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.partners_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: partners_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.partners_id_seq OWNED BY public.partners.id;
-
-
---
--- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.schema_migrations (
-    version text NOT NULL,
-    filename text NOT NULL,
-    applied_at timestamp with time zone DEFAULT now() NOT NULL
+-- ------------------------------------------------------------------------------
+-- Relationship / join tables and course offerings
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS university_streams (
+    university_id INTEGER NOT NULL REFERENCES universities(id) ON DELETE CASCADE,
+    stream_id     INTEGER NOT NULL REFERENCES streams(id) ON DELETE CASCADE,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (university_id, stream_id)
 );
 
-
---
--- Name: sessions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.sessions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    user_id integer NOT NULL,
-    token_hash text NOT NULL,
-    family_id uuid NOT NULL,
-    parent_id uuid,
-    user_agent text,
-    ip_address inet,
-    expires_at timestamp with time zone NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    last_used_at timestamp with time zone,
-    revoked_at timestamp with time zone,
-    revoked_reason character varying(60)
+CREATE TABLE IF NOT EXISTS top_university_streams (
+    university_id INTEGER NOT NULL REFERENCES universities(id) ON DELETE CASCADE,
+    stream_id     INTEGER NOT NULL REFERENCES streams(id) ON DELETE CASCADE,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (university_id, stream_id),
+    CONSTRAINT top_stream_requires_stream
+        FOREIGN KEY (university_id, stream_id)
+        REFERENCES university_streams(university_id, stream_id)
+        ON DELETE CASCADE
 );
 
-
---
--- Name: stream_courses; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.stream_courses (
-    stream_id integer NOT NULL,
-    course_id integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+CREATE TABLE IF NOT EXISTS stream_courses (
+    stream_id  INTEGER NOT NULL REFERENCES streams(id) ON DELETE CASCADE,
+    course_id  INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (stream_id, course_id)
 );
 
-
---
--- Name: streams; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.streams (
-    id integer NOT NULL,
-    name character varying(100) NOT NULL,
-    slug character varying(100) NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+CREATE TABLE IF NOT EXISTS university_course_offerings (
+    id             SERIAL PRIMARY KEY,
+    university_id  INTEGER NOT NULL REFERENCES universities(id) ON DELETE CASCADE,
+    course_id      INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    fee_amount     NUMERIC(12, 2) CHECK (fee_amount IS NULL OR fee_amount >= 0),
+    fee_currency   CHARACTER VARYING(8) NOT NULL DEFAULT 'INR',
+    fee_display    CHARACTER VARYING(120),
+    duration       CHARACTER VARYING(80),
+    eligibility    TEXT,
+    admission_year INTEGER,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (university_id, course_id)
 );
 
-
---
--- Name: streams_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.streams_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: streams_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.streams_id_seq OWNED BY public.streams.id;
-
-
---
--- Name: top_university_streams; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.top_university_streams (
-    university_id integer NOT NULL,
-    stream_id integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+-- ------------------------------------------------------------------------------
+-- Applications, appointments, contact intake, referrals, and audit history
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS applications (
+    id                       SERIAL PRIMARY KEY,
+    user_id                  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    university_id            INTEGER NOT NULL REFERENCES universities(id) ON DELETE CASCADE,
+    course_name              CHARACTER VARYING(255),
+    status                   CHARACTER VARYING(50) NOT NULL DEFAULT 'Applied',
+    applied_at               TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
+    course_offering_id       INTEGER REFERENCES university_course_offerings(id) ON DELETE SET NULL,
+    university_name_snapshot CHARACTER VARYING(255),
+    updated_by               INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    CONSTRAINT applications_user_id_university_id_key UNIQUE (user_id, university_id),
+    CONSTRAINT applications_status_check CHECK (status IN ('Applied', 'Called', 'Converted', 'Rejected'))
 );
 
-
---
--- Name: universities; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.universities (
-    id integer NOT NULL,
-    name character varying(255) NOT NULL,
-    slug character varying(255) NOT NULL,
-    location character varying(255),
-    image_url text,
-    rating numeric(2,1) DEFAULT 0.0,
-    description text,
-    details jsonb,
-    courses_and_fees jsonb,
-    placements jsonb,
-    facilities text[],
-    admission_open boolean DEFAULT false,
-    admission_year integer,
-    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    is_top_university boolean DEFAULT false,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    city_slug character varying(120) GENERATED ALWAYS AS (public.immutable_slug(split_part((COALESCE(location, ''::character varying))::text, ','::text, 1))) STORED,
-    CONSTRAINT universities_admission_year_range CHECK (((admission_year IS NULL) OR ((admission_year >= 2000) AND (admission_year <= 2100)))),
-    CONSTRAINT universities_rating_range CHECK (((rating IS NULL) OR ((rating >= (0)::numeric) AND (rating <= (5)::numeric))))
+CREATE TABLE IF NOT EXISTS appointments (
+    id               SERIAL PRIMARY KEY,
+    user_id          INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    appointment_date TIMESTAMPTZ NOT NULL,
+    notes            TEXT,
+    status           CHARACTER VARYING(50) NOT NULL DEFAULT 'Booked',
+    created_at       TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT appointments_status_check CHECK (status IN ('Booked', 'Called', 'Converted', 'Cancelled', 'Completed', 'No Show')),
+    CONSTRAINT appointments_notes_length CHECK (notes IS NULL OR char_length(notes) <= 1000)
 );
 
-
---
--- Name: universities_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.universities_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: universities_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.universities_id_seq OWNED BY public.universities.id;
-
-
---
--- Name: university_course_offerings; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.university_course_offerings (
-    id integer NOT NULL,
-    university_id integer NOT NULL,
-    course_id integer NOT NULL,
-    fee_amount numeric(12,2),
-    fee_currency character varying(8) DEFAULT 'INR'::character varying NOT NULL,
-    fee_display character varying(120),
-    duration character varying(80),
-    eligibility text,
-    admission_year integer,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT university_course_offerings_fee_amount_check CHECK (((fee_amount IS NULL) OR (fee_amount >= (0)::numeric)))
+CREATE TABLE IF NOT EXISTS contact_messages (
+    id         SERIAL PRIMARY KEY,
+    name       CHARACTER VARYING(120) NOT NULL,
+    email      CHARACTER VARYING(255) NOT NULL,
+    phone      CHARACTER VARYING(30),
+    message    TEXT NOT NULL,
+    ip_address INET,
+    user_agent TEXT,
+    handled_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-
---
--- Name: university_course_offerings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.university_course_offerings_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: university_course_offerings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.university_course_offerings_id_seq OWNED BY public.university_course_offerings.id;
-
-
---
--- Name: university_streams; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.university_streams (
-    university_id integer NOT NULL,
-    stream_id integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+CREATE TABLE IF NOT EXISTS application_status_history (
+    id             SERIAL PRIMARY KEY,
+    application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+    from_status    CHARACTER VARYING(50),
+    to_status      CHARACTER VARYING(50) NOT NULL,
+    changed_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    note           TEXT,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-
---
--- Name: users; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.users (
-    id integer NOT NULL,
-    google_id character varying(255),
-    full_name character varying(100) NOT NULL,
-    email character varying(255) NOT NULL,
-    password_hash character varying(255),
-    role public.user_role DEFAULT 'user'::public.user_role NOT NULL,
-    phone_number character varying(20),
-    whatsapp_number character varying(20),
-    state_hometown character varying(100),
-    choice_of_stream character varying(100),
-    choice_of_stream_other character varying(100),
-    entry_level character varying(100),
-    entry_level_other character varying(100),
-    how_heard character varying(100),
-    how_heard_other character varying(100),
-    referred_by integer,
-    referral_status character varying(50) DEFAULT 'Not Referred'::character varying,
-    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT users_phone_length_check CHECK (((phone_number IS NULL) OR (char_length((phone_number)::text) <= 20))),
-    CONSTRAINT users_referral_status_check CHECK (((referral_status)::text = ANY ((ARRAY['Not Referred'::character varying, 'Referred'::character varying, 'Converted'::character varying])::text[])))
+CREATE TABLE IF NOT EXISTS appointment_status_history (
+    id             SERIAL PRIMARY KEY,
+    appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+    from_status    CHARACTER VARYING(50),
+    to_status      CHARACTER VARYING(50) NOT NULL,
+    changed_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    note           TEXT,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS agent_referrals (
+    id              SERIAL PRIMARY KEY,
+    agent_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    linked_user_id  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    student_name    CHARACTER VARYING(120) NOT NULL,
+    email           CHARACTER VARYING(255) NOT NULL,
+    phone_number    CHARACTER VARYING(30) NOT NULL,
+    stream          CHARACTER VARYING(120),
+    university_name CHARACTER VARYING(255),
+    address         TEXT,
+    referral_status CHARACTER VARYING(50) NOT NULL DEFAULT 'Referred'
+        CHECK (referral_status IN ('Referred', 'Converted')),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ------------------------------------------------------------------------------
+-- Indexes
+-- ------------------------------------------------------------------------------
+CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_unique ON users(lower(email));
+CREATE INDEX IF NOT EXISTS idx_users_referred_by ON users(referred_by);
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_family_id ON sessions(family_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_active_expiry ON sessions(expires_at) WHERE revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_oauth_codes_expires ON oauth_codes(expires_at);
+
+CREATE INDEX IF NOT EXISTS idx_universities_top_rating ON universities(is_top_university, rating DESC);
+CREATE INDEX IF NOT EXISTS idx_universities_courses_and_fees ON universities USING gin (courses_and_fees);
+CREATE INDEX IF NOT EXISTS idx_universities_city_slug ON universities(city_slug);
+
+CREATE INDEX IF NOT EXISTS idx_courses_created_at ON courses(created_at);
+CREATE INDEX IF NOT EXISTS idx_exams_created_at ON exams(created_at);
+
+CREATE INDEX IF NOT EXISTS idx_university_streams_stream_id ON university_streams(stream_id);
+CREATE INDEX IF NOT EXISTS idx_top_university_streams_stream_id ON top_university_streams(stream_id);
+CREATE INDEX IF NOT EXISTS idx_stream_courses_course_id ON stream_courses(course_id);
+
+CREATE INDEX IF NOT EXISTS idx_offerings_course_id ON university_course_offerings(course_id);
+CREATE INDEX IF NOT EXISTS idx_offerings_university_id ON university_course_offerings(university_id);
+
+CREATE INDEX IF NOT EXISTS idx_applications_university_id ON applications(university_id);
+CREATE INDEX IF NOT EXISTS idx_applications_course_offering ON applications(course_offering_id);
+CREATE INDEX IF NOT EXISTS idx_applications_status ON applications(status);
+
+CREATE INDEX IF NOT EXISTS idx_appointments_user_id ON appointments(user_id);
+CREATE INDEX IF NOT EXISTS idx_appointments_date ON appointments(appointment_date);
+CREATE INDEX IF NOT EXISTS idx_appointments_status_date ON appointments(status, appointment_date);
+CREATE UNIQUE INDEX IF NOT EXISTS appointments_unique_active_slot
+    ON appointments(user_id, appointment_date)
+    WHERE status = 'Booked';
+
+CREATE INDEX IF NOT EXISTS idx_contact_messages_created_at ON contact_messages(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_application_history_application ON application_status_history(application_id);
+CREATE INDEX IF NOT EXISTS idx_appointment_history_appointment ON appointment_status_history(appointment_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS agent_referrals_email_lower_unique ON agent_referrals(lower(email));
+CREATE INDEX IF NOT EXISTS idx_agent_referrals_agent_id ON agent_referrals(agent_id);
+CREATE INDEX IF NOT EXISTS idx_agent_referrals_linked_user ON agent_referrals(linked_user_id);
+
+-- ------------------------------------------------------------------------------
+-- updated_at triggers
+-- ------------------------------------------------------------------------------
+DO $$
+DECLARE
+    tbl TEXT;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY[
+        'users',
+        'universities',
+        'courses',
+        'exams',
+        'partners',
+        'streams',
+        'applications',
+        'appointments',
+        'university_course_offerings',
+        'agent_referrals'
+    ]
+    LOOP
+        EXECUTE format('DROP TRIGGER IF EXISTS %I ON %I', tbl || '_set_updated_at', tbl);
+        EXECUTE format(
+            'CREATE TRIGGER %I BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION set_updated_at()',
+            tbl || '_set_updated_at',
+            tbl
+        );
+    END LOOP;
+END $$;
+
+-- ------------------------------------------------------------------------------
+-- Record migrations as applied (0001..0008)
+-- ------------------------------------------------------------------------------
+INSERT INTO schema_migrations (version, filename) VALUES
+    ('0001_baseline', '0001_baseline.sql'),
+    ('0002_hardening', '0002_hardening.sql'),
+    ('0003_deprecations', '0003_deprecations.sql'),
+    ('0004_timestamps', '0004_timestamps.sql'),
+    ('0005_university_gallery', '0005_university_gallery.sql'),
+    ('0006_agent_referrals', '0006_agent_referrals.sql'),
+    ('0007_seo_metadata', '0007_seo_metadata.sql'),
+    ('0008_exam_icon', '0008_exam_icon.sql')
+ON CONFLICT (version) DO NOTHING;
 
---
--- Name: users_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.users_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: users_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.users_id_seq OWNED BY public.users.id;
-
-
---
--- Name: application_status_history id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.application_status_history ALTER COLUMN id SET DEFAULT nextval('public.application_status_history_id_seq'::regclass);
-
-
---
--- Name: applications id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.applications ALTER COLUMN id SET DEFAULT nextval('public.applications_id_seq'::regclass);
-
-
---
--- Name: appointment_status_history id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.appointment_status_history ALTER COLUMN id SET DEFAULT nextval('public.appointment_status_history_id_seq'::regclass);
-
-
---
--- Name: appointments id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.appointments ALTER COLUMN id SET DEFAULT nextval('public.appointments_id_seq'::regclass);
-
-
---
--- Name: contact_messages id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_messages ALTER COLUMN id SET DEFAULT nextval('public.contact_messages_id_seq'::regclass);
-
-
---
--- Name: courses id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.courses ALTER COLUMN id SET DEFAULT nextval('public.courses_id_seq'::regclass);
-
-
---
--- Name: exams id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.exams ALTER COLUMN id SET DEFAULT nextval('public.exams_id_seq'::regclass);
-
-
---
--- Name: partners id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.partners ALTER COLUMN id SET DEFAULT nextval('public.partners_id_seq'::regclass);
-
-
---
--- Name: streams id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.streams ALTER COLUMN id SET DEFAULT nextval('public.streams_id_seq'::regclass);
-
-
---
--- Name: universities id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.universities ALTER COLUMN id SET DEFAULT nextval('public.universities_id_seq'::regclass);
-
-
---
--- Name: university_course_offerings id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.university_course_offerings ALTER COLUMN id SET DEFAULT nextval('public.university_course_offerings_id_seq'::regclass);
-
-
---
--- Name: users id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.users ALTER COLUMN id SET DEFAULT nextval('public.users_id_seq'::regclass);
-
-
---
--- Name: application_status_history application_status_history_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.application_status_history
-    ADD CONSTRAINT application_status_history_pkey PRIMARY KEY (id);
-
-
---
--- Name: applications applications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.applications
-    ADD CONSTRAINT applications_pkey PRIMARY KEY (id);
-
-
---
--- Name: applications applications_user_id_university_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.applications
-    ADD CONSTRAINT applications_user_id_university_id_key UNIQUE (user_id, university_id);
-
-
---
--- Name: appointment_status_history appointment_status_history_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.appointment_status_history
-    ADD CONSTRAINT appointment_status_history_pkey PRIMARY KEY (id);
-
-
---
--- Name: appointments appointments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.appointments
-    ADD CONSTRAINT appointments_pkey PRIMARY KEY (id);
-
-
---
--- Name: contact_messages contact_messages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_messages
-    ADD CONSTRAINT contact_messages_pkey PRIMARY KEY (id);
-
-
---
--- Name: courses courses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.courses
-    ADD CONSTRAINT courses_pkey PRIMARY KEY (id);
-
-
---
--- Name: courses courses_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.courses
-    ADD CONSTRAINT courses_slug_key UNIQUE (slug);
-
-
---
--- Name: exams exams_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.exams
-    ADD CONSTRAINT exams_pkey PRIMARY KEY (id);
-
-
---
--- Name: exams exams_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.exams
-    ADD CONSTRAINT exams_slug_key UNIQUE (slug);
-
-
---
--- Name: oauth_codes oauth_codes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.oauth_codes
-    ADD CONSTRAINT oauth_codes_pkey PRIMARY KEY (code);
-
-
---
--- Name: partners partners_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.partners
-    ADD CONSTRAINT partners_pkey PRIMARY KEY (id);
-
-
---
--- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.schema_migrations
-    ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
-
-
---
--- Name: sessions sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.sessions
-    ADD CONSTRAINT sessions_pkey PRIMARY KEY (id);
-
-
---
--- Name: sessions sessions_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.sessions
-    ADD CONSTRAINT sessions_token_hash_key UNIQUE (token_hash);
-
-
---
--- Name: stream_courses stream_courses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.stream_courses
-    ADD CONSTRAINT stream_courses_pkey PRIMARY KEY (stream_id, course_id);
-
-
---
--- Name: streams streams_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.streams
-    ADD CONSTRAINT streams_name_key UNIQUE (name);
-
-
---
--- Name: streams streams_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.streams
-    ADD CONSTRAINT streams_pkey PRIMARY KEY (id);
-
-
---
--- Name: streams streams_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.streams
-    ADD CONSTRAINT streams_slug_key UNIQUE (slug);
-
-
---
--- Name: top_university_streams top_university_streams_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.top_university_streams
-    ADD CONSTRAINT top_university_streams_pkey PRIMARY KEY (university_id, stream_id);
-
-
---
--- Name: universities universities_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.universities
-    ADD CONSTRAINT universities_pkey PRIMARY KEY (id);
-
-
---
--- Name: universities universities_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.universities
-    ADD CONSTRAINT universities_slug_key UNIQUE (slug);
-
-
---
--- Name: university_course_offerings university_course_offerings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.university_course_offerings
-    ADD CONSTRAINT university_course_offerings_pkey PRIMARY KEY (id);
-
-
---
--- Name: university_course_offerings university_course_offerings_university_id_course_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.university_course_offerings
-    ADD CONSTRAINT university_course_offerings_university_id_course_id_key UNIQUE (university_id, course_id);
-
-
---
--- Name: university_streams university_streams_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.university_streams
-    ADD CONSTRAINT university_streams_pkey PRIMARY KEY (university_id, stream_id);
-
-
---
--- Name: users users_email_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.users
-    ADD CONSTRAINT users_email_key UNIQUE (email);
-
-
---
--- Name: users users_google_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.users
-    ADD CONSTRAINT users_google_id_key UNIQUE (google_id);
-
-
---
--- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.users
-    ADD CONSTRAINT users_pkey PRIMARY KEY (id);
-
-
---
--- Name: appointments_unique_active_slot; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX appointments_unique_active_slot ON public.appointments USING btree (user_id, appointment_date) WHERE ((status)::text = 'Booked'::text);
-
-
---
--- Name: idx_application_history_application; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_application_history_application ON public.application_status_history USING btree (application_id);
-
-
---
--- Name: idx_applications_course_offering; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_applications_course_offering ON public.applications USING btree (course_offering_id);
-
-
---
--- Name: idx_applications_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_applications_status ON public.applications USING btree (status);
-
-
---
--- Name: idx_applications_university_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_applications_university_id ON public.applications USING btree (university_id);
-
-
---
--- Name: idx_appointment_history_appointment; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_appointment_history_appointment ON public.appointment_status_history USING btree (appointment_id);
-
-
---
--- Name: idx_appointments_date; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_appointments_date ON public.appointments USING btree (appointment_date);
-
-
---
--- Name: idx_appointments_status_date; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_appointments_status_date ON public.appointments USING btree (status, appointment_date);
-
-
---
--- Name: idx_appointments_user_id; Type: INDEX; Schema: public; Owner: -
---
+COMMIT;
 
-CREATE INDEX idx_appointments_user_id ON public.appointments USING btree (user_id);
-
-
---
--- Name: idx_contact_messages_created_at; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_contact_messages_created_at ON public.contact_messages USING btree (created_at DESC);
-
-
---
--- Name: idx_courses_created_at; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_courses_created_at ON public.courses USING btree (created_at);
-
-
---
--- Name: idx_exams_created_at; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_exams_created_at ON public.exams USING btree (created_at);
-
-
---
--- Name: idx_oauth_codes_expires; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_oauth_codes_expires ON public.oauth_codes USING btree (expires_at);
-
-
---
--- Name: idx_offerings_course_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_offerings_course_id ON public.university_course_offerings USING btree (course_id);
-
-
---
--- Name: idx_offerings_university_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_offerings_university_id ON public.university_course_offerings USING btree (university_id);
-
-
---
--- Name: idx_sessions_active_expiry; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_sessions_active_expiry ON public.sessions USING btree (expires_at) WHERE (revoked_at IS NULL);
-
-
---
--- Name: idx_sessions_family_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_sessions_family_id ON public.sessions USING btree (family_id);
-
-
---
--- Name: idx_sessions_user_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_sessions_user_id ON public.sessions USING btree (user_id);
-
-
---
--- Name: idx_stream_courses_course_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_stream_courses_course_id ON public.stream_courses USING btree (course_id);
-
-
---
--- Name: idx_top_university_streams_stream_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_top_university_streams_stream_id ON public.top_university_streams USING btree (stream_id);
-
-
---
--- Name: idx_universities_city_slug; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_universities_city_slug ON public.universities USING btree (city_slug);
-
-
---
--- Name: idx_universities_courses_and_fees; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_universities_courses_and_fees ON public.universities USING gin (courses_and_fees);
-
-
---
--- Name: idx_universities_top_rating; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_universities_top_rating ON public.universities USING btree (is_top_university, rating DESC);
-
-
---
--- Name: idx_university_streams_stream_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_university_streams_stream_id ON public.university_streams USING btree (stream_id);
-
-
---
--- Name: idx_users_referred_by; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_users_referred_by ON public.users USING btree (referred_by);
-
-
---
--- Name: idx_users_role; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_users_role ON public.users USING btree (role);
-
-
---
--- Name: users_email_lower_unique; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX users_email_lower_unique ON public.users USING btree (lower((email)::text));
-
-
---
--- Name: applications applications_set_updated_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER applications_set_updated_at BEFORE UPDATE ON public.applications FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
-
---
--- Name: appointments appointments_set_updated_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER appointments_set_updated_at BEFORE UPDATE ON public.appointments FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
-
---
--- Name: courses courses_set_updated_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER courses_set_updated_at BEFORE UPDATE ON public.courses FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
-
---
--- Name: exams exams_set_updated_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER exams_set_updated_at BEFORE UPDATE ON public.exams FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
-
---
--- Name: partners partners_set_updated_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER partners_set_updated_at BEFORE UPDATE ON public.partners FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
-
---
--- Name: streams streams_set_updated_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER streams_set_updated_at BEFORE UPDATE ON public.streams FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
-
---
--- Name: universities universities_set_updated_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER universities_set_updated_at BEFORE UPDATE ON public.universities FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
-
---
--- Name: university_course_offerings university_course_offerings_set_updated_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER university_course_offerings_set_updated_at BEFORE UPDATE ON public.university_course_offerings FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
-
---
--- Name: users users_set_updated_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER users_set_updated_at BEFORE UPDATE ON public.users FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
-
---
--- Name: application_status_history application_status_history_application_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.application_status_history
-    ADD CONSTRAINT application_status_history_application_id_fkey FOREIGN KEY (application_id) REFERENCES public.applications(id) ON DELETE CASCADE;
-
-
---
--- Name: application_status_history application_status_history_changed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.application_status_history
-    ADD CONSTRAINT application_status_history_changed_by_fkey FOREIGN KEY (changed_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: applications applications_course_offering_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.applications
-    ADD CONSTRAINT applications_course_offering_id_fkey FOREIGN KEY (course_offering_id) REFERENCES public.university_course_offerings(id) ON DELETE SET NULL;
-
-
---
--- Name: applications applications_university_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.applications
-    ADD CONSTRAINT applications_university_id_fkey FOREIGN KEY (university_id) REFERENCES public.universities(id) ON DELETE CASCADE;
-
-
---
--- Name: applications applications_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.applications
-    ADD CONSTRAINT applications_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: applications applications_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.applications
-    ADD CONSTRAINT applications_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
--- Name: appointment_status_history appointment_status_history_appointment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.appointment_status_history
-    ADD CONSTRAINT appointment_status_history_appointment_id_fkey FOREIGN KEY (appointment_id) REFERENCES public.appointments(id) ON DELETE CASCADE;
-
-
---
--- Name: appointment_status_history appointment_status_history_changed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.appointment_status_history
-    ADD CONSTRAINT appointment_status_history_changed_by_fkey FOREIGN KEY (changed_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: appointments appointments_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.appointments
-    ADD CONSTRAINT appointments_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
--- Name: oauth_codes oauth_codes_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.oauth_codes
-    ADD CONSTRAINT oauth_codes_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.sessions(id) ON DELETE CASCADE;
-
-
---
--- Name: oauth_codes oauth_codes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.oauth_codes
-    ADD CONSTRAINT oauth_codes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
--- Name: sessions sessions_parent_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.sessions
-    ADD CONSTRAINT sessions_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES public.sessions(id) ON DELETE SET NULL;
-
-
---
--- Name: sessions sessions_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.sessions
-    ADD CONSTRAINT sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
--- Name: stream_courses stream_courses_course_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.stream_courses
-    ADD CONSTRAINT stream_courses_course_id_fkey FOREIGN KEY (course_id) REFERENCES public.courses(id) ON DELETE CASCADE;
-
-
---
--- Name: stream_courses stream_courses_stream_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.stream_courses
-    ADD CONSTRAINT stream_courses_stream_id_fkey FOREIGN KEY (stream_id) REFERENCES public.streams(id) ON DELETE CASCADE;
-
-
---
--- Name: top_university_streams top_stream_requires_stream; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.top_university_streams
-    ADD CONSTRAINT top_stream_requires_stream FOREIGN KEY (university_id, stream_id) REFERENCES public.university_streams(university_id, stream_id) ON DELETE CASCADE;
-
-
---
--- Name: top_university_streams top_university_streams_stream_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.top_university_streams
-    ADD CONSTRAINT top_university_streams_stream_id_fkey FOREIGN KEY (stream_id) REFERENCES public.streams(id) ON DELETE CASCADE;
-
-
---
--- Name: top_university_streams top_university_streams_university_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.top_university_streams
-    ADD CONSTRAINT top_university_streams_university_id_fkey FOREIGN KEY (university_id) REFERENCES public.universities(id) ON DELETE CASCADE;
-
-
---
--- Name: university_course_offerings university_course_offerings_course_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.university_course_offerings
-    ADD CONSTRAINT university_course_offerings_course_id_fkey FOREIGN KEY (course_id) REFERENCES public.courses(id) ON DELETE CASCADE;
-
-
---
--- Name: university_course_offerings university_course_offerings_university_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.university_course_offerings
-    ADD CONSTRAINT university_course_offerings_university_id_fkey FOREIGN KEY (university_id) REFERENCES public.universities(id) ON DELETE CASCADE;
-
-
+-- ==============================================================================
+-- Optional post-setup SQL (run manually AFTER you sign up once on the website):
 --
--- Name: university_streams university_streams_stream_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--   UPDATE users
+--   SET role = 'admin'
+--   WHERE lower(email) = 'your-real-admin-email@example.com';
 --
-
-ALTER TABLE ONLY public.university_streams
-    ADD CONSTRAINT university_streams_stream_id_fkey FOREIGN KEY (stream_id) REFERENCES public.streams(id) ON DELETE CASCADE;
-
-
---
--- Name: university_streams university_streams_university_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.university_streams
-    ADD CONSTRAINT university_streams_university_id_fkey FOREIGN KEY (university_id) REFERENCES public.universities(id) ON DELETE CASCADE;
-
-
+-- Quick verification query:
 --
--- Name: users users_referred_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.users
-    ADD CONSTRAINT users_referred_by_fkey FOREIGN KEY (referred_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- PostgreSQL database dump complete
---
-
-\unrestrict OCMahWsQUf3yufKbpcRX7HpI3s5jmj2x2d9hoMcE1j4lGvEFV3jM47DCFxtEO1q
-
+--   SELECT table_name
+--   FROM information_schema.tables
+--   WHERE table_schema = 'public'
+--   ORDER BY table_name;
+-- ==============================================================================
