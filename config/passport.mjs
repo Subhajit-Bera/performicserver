@@ -1,5 +1,6 @@
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import { withTransaction } from './db.mjs';
+import { config } from './env.mjs';
 import { linkExternalReferralOnSignup } from '../utils/referralLinker.mjs';
 
 const USER_COLUMNS = `id, google_id, full_name, email, role, phone_number, whatsapp_number,
@@ -7,12 +8,13 @@ const USER_COLUMNS = `id, google_id, full_name, email, role, phone_number, whats
     how_heard, how_heard_other, referred_by, referral_status, created_at, updated_at`;
 
 const initializePassport = (passport) => {
+    const serverUrl = config.SERVER_URL.trim().replace(/\/+$/, '');
     passport.use(
         new GoogleStrategy(
             {
-                clientID: process.env.GOOGLE_CLIENT_ID,
-                clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-                callbackURL: `${process.env.SERVER_URL}/api/auth/google/callback`,
+                clientID: config.GOOGLE_CLIENT_ID.trim(),
+                clientSecret: config.GOOGLE_CLIENT_SECRET.trim(),
+                callbackURL: `${serverUrl}/api/auth/google/callback`,
             },
             async (_accessToken, _refreshToken, profile, done) => {
                 try {

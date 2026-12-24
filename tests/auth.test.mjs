@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import request from 'supertest';
 
 import app from '../app.mjs';
+import pool from '../config/db.mjs';
+import {
+    getPrimaryClientUrl,
+    buildClientRedirectUrl,
+    oauthStateCookieOptions,
+    startOauthHandoff,
+} from '../utils/tokenUtils.mjs';
 import { resetDatabase, teardown, TEST_PASSWORD } from './helpers.mjs';
 
 const jar = (res) => (res.headers['set-cookie'] ?? []).map((c) => c.split(';')[0]).join('; ');
@@ -105,6 +112,94 @@ describe('authentication', () => {
     test('oauth exchange rejects an unknown or replayed code', async () => {
         const res = await request(app).post('/api/auth/oauth/exchange').send({ code: 'a'.repeat(40) });
         assert.equal(res.status, 401);
+    });
+
+    test('parses primary client url from comma-separated CLIENT_URL and trims trailing slash', () => {
+        assert.equal(
+            getPrimaryClientUrl(' https://performicfrontend.vercel.app/ , https://performic.in '),
+            'https://performicfrontend.vercel.app'
+        );
+        assert.equal(
+            buildClientRedirectUrl('/auth/callback', { code: 'abc' }, 'https://performicfrontend.vercel.app/,https://performic.in'),
+            'https://performicfrontend.vercel.app/auth/callback?code=abc'
+        );
+    });
+
+    test('oauth state cookie uses SameSite=Lax without Partitioned', async () => {
+        const opts = oauthStateCookieOptions();
+        assert.equal(opts.httpOnly, true);
+        assert.equal(opts.sameSite, 'lax');
+        assert.equal(opts.path, '/api/auth');
+        assert.equal(opts.partitioned, undefined);
+
+        const res = await request(app).get('/api/auth/google');
+        assert.equal(res.status, 302);
+        const location = new URL(res.headers.location);
+        assert.equal(location.hostname, 'accounts.google.com');
+        assert.match(location.searchParams.get('redirect_uri') ?? '', /\/api\/auth\/google\/callback$/);
+        const stateCookie = (res.headers['set-cookie'] ?? []).find((c) => c.startsWith('oauthState='));
+        assert.ok(stateCookie, 'oauthState cookie must be set');
+        assert.match(stateCookie, /SameSite=Lax/i);
+        assert.doesNotMatch(stateCookie, /Partitioned/i);
+    });
+
+    test('oauth callback failures clear oauthState and redirect back to /login', async () => {
+        const badState = await request(app)
+            .get('/api/auth/google/callback?code=fake&state=wrong')
+            .set('Cookie', 'oauthState=expected');
+        assert.equal(badState.status, 302);
+        assert.equal(badState.headers.location, `${getPrimaryClientUrl()}/login?error=oauth_state`);
+        const cleared = (badState.headers['set-cookie'] ?? []).find((c) => c.startsWith('oauthState='));
+        assert.ok(cleared, 'oauthState cookie must be cleared on mismatch');
+        assert.match(cleared, /Expires=Thu, 01 Jan 1970/i);
+
+        const cancelled = await request(app)
+            .get('/api/auth/google/callback?error=access_denied')
+            .set('Cookie', 'oauthState=expected');
+        assert.equal(cancelled.status, 302);
+        assert.equal(cancelled.headers.location, `${getPrimaryClientUrl()}/login?error=oauth_cancelled`);
+    });
+
+    test('oauth handoff defers refresh cookie until exchange and supports refresh rotation', async () => {
+        const userRes = await pool.query('SELECT * FROM users WHERE email = $1', ['asha@example.com']);
+        const user = userRes.rows[0];
+        assert.ok(user);
+
+        const cookiesSet = [];
+        let redirectStatus = null;
+        let redirectLocation = null;
+        const mockReq = { get: () => 'node-test', ip: '127.0.0.1' };
+        const mockRes = {
+            cookie: (...args) => cookiesSet.push(args),
+            redirect: (status, location) => {
+                redirectStatus = status;
+                redirectLocation = location;
+            },
+        };
+
+        await startOauthHandoff(mockReq, mockRes, user);
+        assert.equal(redirectStatus, 302);
+        assert.equal(cookiesSet.length, 0, 'refreshToken must not be set on the 302 redirect');
+
+        const code = new URL(redirectLocation).searchParams.get('code');
+        assert.ok(code, 'one-time code must be present on callback redirect');
+
+        const exchanged = await request(app).post('/api/auth/oauth/exchange').send({ code });
+        assert.equal(exchanged.status, 200);
+        assert.ok(exchanged.body.accessToken);
+        assert.equal(exchanged.body.user.email, 'asha@example.com');
+        assert.equal(exchanged.body.user.password_hash, undefined);
+        const exchangedJar = jar(exchanged);
+        assert.match(exchangedJar, /refreshToken=/);
+
+        // The refresh cookie issued during exchange must immediately rotate on /refresh.
+        const refreshed = await request(app).post('/api/auth/refresh').set('Cookie', exchangedJar).send({});
+        assert.equal(refreshed.status, 200);
+        assert.ok(refreshed.body.accessToken);
+
+        // Replaying the consumed one-time code must fail with 401.
+        const replay = await request(app).post('/api/auth/oauth/exchange').send({ code });
+        assert.equal(replay.status, 401);
     });
 
     test('unknown routes return a JSON 404 with a request id', async () => {

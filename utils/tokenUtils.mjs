@@ -60,45 +60,60 @@ export const sendAuthTokens = async (req, res, user, status = 200) => {
     });
 };
 
+export const getPrimaryClientUrl = (rawClientUrl = config.CLIENT_URL) => {
+    const first = String(rawClientUrl ?? '')
+        .split(',')
+        .map((origin) => origin.trim())
+        .find(Boolean);
+    if (!first) {
+        throw new Error('CLIENT_URL must contain at least one valid origin');
+    }
+    return first.replace(/\/+$/, '');
+};
+
+export const buildClientRedirectUrl = (pathname, params = {}, rawClientUrl = config.CLIENT_URL) => {
+    const target = new URL(pathname, getPrimaryClientUrl(rawClientUrl));
+    for (const [key, value] of Object.entries(params)) {
+        if (value !== undefined && value !== null && value !== '') {
+            target.searchParams.set(key, String(value));
+        }
+    }
+    return target.toString();
+};
+
 /**
- * OAuth handoff. The 302 response originates from the API, so the refresh
- * cookie is stored for the API origin even though the browser navigates to the
- * frontend. Only a single-use code appears in the URL.
+ * OAuth handoff. Only a single-use code travels in the redirect URL.
+ * The refresh cookie is intentionally issued during POST /api/auth/oauth/exchange
+ * (a frontend-origin XHR) so CHIPS/Partitioned cookies land in the frontend's
+ * top-level site partition rather than the API origin's partition.
  */
 export const startOauthHandoff = async (req, res, user) => {
-    const { rawToken, code } = await withTransaction(async (client) => {
+    const { code } = await withTransaction(async (client) => {
         const created = await createSession(client, { userId: user.id, ...requestMeta(req) });
         const oneTimeCode = await createOauthCode(client, {
             sessionId: created.session.id,
             userId: user.id,
         });
-        return { rawToken: created.rawToken, code: oneTimeCode };
+        return { code: oneTimeCode };
     });
 
-    setRefreshCookie(res, rawToken);
-
-    const target = new URL('/auth/callback', config.CLIENT_URL);
-    target.searchParams.set('code', code);
-    return res.redirect(302, target.toString());
+    return res.redirect(302, buildClientRedirectUrl('/auth/callback', { code }));
 };
 
+// OAuth state is only read on the top-level GET callback returning from Google
+// to the API origin, so SameSite=Lax without Partitioned is reliable across browsers.
+export const oauthStateCookieOptions = () => ({
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: 'lax',
+    path: '/api/auth',
+    maxAge: 10 * 60 * 1000,
+});
+
 export const issueOauthStateCookie = (res, state) => {
-    res.cookie(OAUTH_STATE_COOKIE_NAME, state, {
-        httpOnly: true,
-        secure: isProduction,
-        sameSite: isProduction ? 'none' : 'lax',
-        partitioned: isProduction,
-        path: '/api/auth',
-        maxAge: 10 * 60 * 1000,
-    });
+    res.cookie(OAUTH_STATE_COOKIE_NAME, state, oauthStateCookieOptions());
 };
 
 export const clearOauthStateCookie = (res) => {
-    res.clearCookie(OAUTH_STATE_COOKIE_NAME, {
-        httpOnly: true,
-        secure: isProduction,
-        sameSite: isProduction ? 'none' : 'lax',
-        partitioned: isProduction,
-        path: '/api/auth',
-    });
+    res.clearCookie(OAUTH_STATE_COOKIE_NAME, { ...oauthStateCookieOptions(), maxAge: undefined });
 };

@@ -14,6 +14,7 @@ import {
     rotateSession,
     revokeSession,
     hashToken,
+    generateOpaqueToken,
     consumeOauthCode,
 } from '../utils/sessionStore.mjs';
 import { sanitizeUser } from '../utils/http.mjs';
@@ -98,25 +99,59 @@ export const handleGoogleCallback = asyncHandler(async (req, res) => {
     return startOauthHandoff(req, res, req.user);
 });
 
-/** Trades the single-use OAuth code for an access token. */
+/** Trades the single-use OAuth code for an access token and frontend-partitioned refresh cookie. */
 export const exchangeOauthCode = asyncHandler(async (req, res) => {
     const { code } = req.body;
-    const consumed = await consumeOauthCode(code);
-    if (!consumed) throw ApiError.unauthorized('Authorization code is invalid or already used');
+    const outcome = await withTransaction(async (client) => {
+        const consumed = await consumeOauthCode(code, client);
+        if (!consumed) return { error: 'invalid_code' };
 
-    const result = await pool.query(
-        `SELECT s.id AS session_id, s.expires_at, u.*
-         FROM sessions s
-         JOIN users u ON u.id = s.user_id
-         WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > now()`,
-        [consumed.session_id, consumed.user_id]
-    );
+        const result = await client.query(
+            `SELECT s.id AS session_id, s.expires_at, u.*
+             FROM sessions s
+             JOIN users u ON u.id = s.user_id
+             WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > now()
+             FOR UPDATE OF s`,
+            [consumed.session_id, consumed.user_id]
+        );
 
-    const row = result.rows[0];
-    if (!row) throw ApiError.unauthorized('Session is no longer valid. Please sign in again.');
+        const row = result.rows[0];
+        if (!row) return { error: 'invalid_session' };
+
+        // Issue the refresh token on this XHR response so Partitioned cookies
+        // bind to the frontend origin rather than the API redirect origin.
+        const rawToken = generateOpaqueToken();
+        const userAgent = req.get('user-agent');
+        const ipAddress = req.ip;
+        await client.query(
+            `UPDATE sessions
+             SET token_hash = $1,
+                 last_used_at = now(),
+                 user_agent = COALESCE($2, user_agent),
+                 ip_address = COALESCE($3, ip_address)
+             WHERE id = $4`,
+            [
+                hashToken(rawToken),
+                typeof userAgent === 'string' && userAgent.length > 300 ? userAgent.slice(0, 300) : (userAgent ?? null),
+                ipAddress ?? null,
+                row.session_id,
+            ]
+        );
+
+        return { row, rawToken };
+    });
+
+    if (outcome.error === 'invalid_code') {
+        throw ApiError.unauthorized('Authorization code is invalid or already used');
+    }
+    if (outcome.error === 'invalid_session') {
+        throw ApiError.unauthorized('Session is no longer valid. Please sign in again.');
+    }
+
+    setRefreshCookie(res, outcome.rawToken);
 
     return res.status(200).json({
-        accessToken: generateAccessToken(row, row.session_id),
-        user: sanitizeUser(row),
+        accessToken: generateAccessToken(outcome.row, outcome.row.session_id),
+        user: sanitizeUser(outcome.row),
     });
 });

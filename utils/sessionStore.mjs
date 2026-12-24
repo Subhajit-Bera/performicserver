@@ -145,8 +145,8 @@ export const createOauthCode = async (client, { sessionId, userId }) => {
 };
 
 /** Single-use consumption: concurrent exchanges cannot both succeed. */
-export const consumeOauthCode = async (code) => {
-    const result = await pool.query(
+export const consumeOauthCode = async (code, client = pool) => {
+    const result = await client.query(
         `UPDATE oauth_codes SET consumed_at = now()
          WHERE code = $1 AND consumed_at IS NULL AND expires_at > now()
          RETURNING session_id, user_id`,
